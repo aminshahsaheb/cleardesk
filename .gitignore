@@ -1,0 +1,10 @@
+# Build output
+build/
+
+# macOS
+.DS_Store
+
+# Xcode / editors
+*.xcodeproj/xcuserdata/
+.idea/
+.vscode/

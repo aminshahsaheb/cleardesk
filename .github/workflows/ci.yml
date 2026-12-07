@@ -1,0 +1,19 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build:
+    name: Build (macOS)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build universal app
+        run: bash scripts/build.sh 0.0.0-ci
+
+      - name: Show architectures
+        run: lipo -archs build/ClearDesk.app/Contents/MacOS/ClearDesk

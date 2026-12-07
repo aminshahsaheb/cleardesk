@@ -1,0 +1,30 @@
+name: Release
+
+# Push a tag like v1.0.1 and this builds the app and publishes it as a GitHub Release.
+# Installed copies of ClearDesk find the new release and update themselves.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build and publish
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build universal app
+        run: bash scripts/build.sh "${GITHUB_REF_NAME}"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" \
+            build/ClearDesk.zip \
+            build/ClearDesk.zip.sha256 \
+            --title "ClearDesk ${GITHUB_REF_NAME#v}" \
+            --generate-notes

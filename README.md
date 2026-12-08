@@ -13,6 +13,7 @@
 **ClearDesk** is a tiny floating glass button for macOS. Click it and every icon and file on your desktop disappears. Click it again and they all come back. Perfect for screen sharing, recordings, screenshots, or just a moment of calm.
 
 - **One click, or one shortcut.** Hide or show the whole desktop with the button or with <kbd>⌃</kbd><kbd>⌥</kbd><kbd>⌘</kbd><kbd>D</kbd>.
+- **Instant.** On macOS 14 and newer the icons vanish immediately, with no Finder restart.
 - **Liquid glass.** A translucent, tinted orb with a bright rim and a springy, jelly-like feel.
 - **Always within reach.** It floats above every window and every Space, clings to the screen edge, and you can drag it anywhere.
 - **Stays out of your recordings.** The button asks macOS to leave it out of screenshots and screen sharing.
@@ -71,6 +72,7 @@ The right-click menu has:
 - **Check for Updates…** to look for a new version right now
 - **Update Automatically** to turn automatic updates on or off
 - **Launch at Login** to start ClearDesk with your Mac
+- **Fast Mode (no Finder restart)** to choose the instant method (macOS 14+, Stage Manager off)
 - **Keyboard Shortcut ⌃⌥⌘D** to turn the shortcut on or off
 - **Hide from Screen Recordings** to keep the button out of captures
 - **Reset Button Position**, **ClearDesk on GitHub** and **Quit ClearDesk**
@@ -101,7 +103,9 @@ This removes the app and restores your desktop icons. If you had enabled **Launc
 defaults write com.apple.finder CreateDesktop -bool true; killall Finder
 ```
 
-**The Finder blinks when I click.** That is expected. Hiding the desktop works by restarting Finder, which takes about a second. Avoid toggling while Finder is copying files, because the restart interrupts the copy.
+**The Finder blinks when I click.** That means ClearDesk is in classic mode, which hides the desktop by restarting Finder (about a second). Classic mode is used on macOS 13, when Stage Manager is on, or when Fast Mode is off in the menu. In classic mode, avoid toggling while Finder is copying files, because the restart interrupts the copy.
+
+**I click and nothing happens.** Open the menu and turn **Fast Mode** off to use the classic method, then tell us your macOS version in an issue.
 
 **The button still shows up in my recording.** *Hide from Screen Recordings* asks macOS to exclude it, but macOS and some capture tools decide whether to honor that. Move the button off the recorded area, or hide it behind a window.
 
@@ -141,11 +145,12 @@ Sources/Core/         Pure logic, unit-tested (Foundation only)
   UpdateManifest.swift    validation of latest.json
   Spring.swift            frame-rate independent spring physics
   Placement.swift         keeping the orb on screen, edge snapping
+  HidingPlan.swift        which steps hide or show the icons
 Sources/App/          The macOS app (AppKit)
   main.swift              entry point
   AppDelegate.swift       window, menu, toggle and update flow
   ButtonView.swift        the animated glass orb
-  DesktopController.swift hides / shows the desktop via Finder
+  DesktopController.swift hides / shows the desktop (fast and classic modes)
   Updater.swift           GitHub Releases updater
   GlobalHotKey.swift      system-wide shortcut
   Preferences.swift       all settings

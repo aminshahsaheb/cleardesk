@@ -21,7 +21,7 @@ ClearDesk is signed ad hoc and is not notarized by Apple, which needs a paid dev
 
 ## What ClearDesk touches on your Mac
 
-- It sets Finder's `CreateDesktop` preference and restarts Finder to hide or show desktop icons.
+- It sets the "Show items on desktop" preference of the window manager (`com.apple.WindowManager`, key `StandardHideDesktopIcons`) to hide or show desktop icons instantly. In classic mode it sets Finder's `CreateDesktop` preference instead and restarts Finder.
 - It stores its own settings in `~/Library/Preferences/io.github.aminshahsaheb.cleardesk.plist`.
 - It writes an update log to `~/Library/Logs/ClearDesk/update.log`.
 - Its only network traffic is the update check and download from GitHub.

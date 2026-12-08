@@ -13,7 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let updater = Updater()
     private let hotKey = GlobalHotKey()
 
-    private var busy = false        // Finder is restarting after a toggle
+    private var busy = false        // a change to the desktop is in progress
     private var updating = false    // an update check or install is in progress
 
     // MARK: Lifecycle
@@ -149,13 +149,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// Fast mode is used when the user wants it and this Mac supports it.
+    private var useFastMode: Bool {
+        return Preferences.fastMode && DesktopController.fastModeAvailable
+    }
+
     private func toggleDesktop() {
         guard !busy else { return }
         busy = true
         buttonView.isBusy = true
         let target = !buttonView.desktopHidden
 
-        DesktopController.setHidden(target) { [weak self] success in
+        DesktopController.setHidden(target, fast: useFastMode) { [weak self] success in
             guard let self = self else { return }
             if !success { Log.app.error("Changing the desktop icons failed") }
             self.buttonView.setDesktopHidden(DesktopController.isHidden(), animated: true)
@@ -201,6 +206,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                SMAppService.mainApp.status == .enabled))
         menu.addItem(NSMenuItem.separator())
 
+        if DesktopController.fastModeAvailable {
+            menu.addItem(checkable("Fast Mode (no Finder restart)", #selector(toggleFastMode), Preferences.fastMode))
+        } else {
+            let unavailable = NSMenuItem(title: "Fast Mode unavailable (needs macOS 14, Stage Manager off)",
+                                         action: nil,
+                                         keyEquivalent: "")
+            unavailable.isEnabled = false
+            menu.addItem(unavailable)
+        }
         menu.addItem(checkable("Keyboard Shortcut ⌃⌥⌘D", #selector(toggleShortcut), Preferences.globalShortcut))
         menu.addItem(checkable("Hide from Screen Recordings", #selector(toggleCaptureVisibility),
                                Preferences.hideFromCapture))
@@ -233,6 +247,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func toggleAutoUpdate() {
         Preferences.autoUpdate = !Preferences.autoUpdate
+    }
+
+    @objc private func toggleFastMode() {
+        Preferences.fastMode = !Preferences.fastMode
     }
 
     @objc private func toggleShortcut() {
@@ -277,7 +295,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         busy = true
         buttonView.isBusy = true
-        DesktopController.setHidden(false) { _ in
+        DesktopController.setHidden(false, fast: false) { _ in
             NSApp.terminate(nil)
         }
     }

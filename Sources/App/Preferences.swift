@@ -5,6 +5,7 @@ enum Preferences {
 
     private enum Key {
         static let autoUpdate = "autoUpdateEnabled"
+        static let fastMode = "fastModeEnabled"
         static let globalShortcut = "globalShortcutEnabled"
         static let hideFromCapture = "hideFromScreenCapture"
         static let windowOrigin = "buttonWindowOrigin"
@@ -22,6 +23,12 @@ enum Preferences {
     static var autoUpdate: Bool {
         get { return bool(Key.autoUpdate, default: true) }
         set { defaults.set(newValue, forKey: Key.autoUpdate) }
+    }
+
+    /// Use the instant method to hide the icons when this Mac supports it (on by default).
+    static var fastMode: Bool {
+        get { return bool(Key.fastMode, default: true) }
+        set { defaults.set(newValue, forKey: Key.fastMode) }
     }
 
     /// Global keyboard shortcut Control-Option-Command-D (on by default).

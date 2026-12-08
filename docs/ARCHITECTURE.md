@@ -11,6 +11,7 @@ flowchart TB
         UM[UpdateManifest]
         SP[Spring]
         PL[Placement]
+        HP[HidingPlan]
     end
     subgraph App["Sources/App: AppKit"]
         MAIN[main.swift] --> AD[AppDelegate]
@@ -22,11 +23,12 @@ flowchart TB
     end
     BV --> SP
     AD --> PL
+    DC --> HP
     UP --> UM
     UM --> SV
 ```
 
-- **Core** imports only Foundation and CoreGraphics. It holds everything that can be reasoned about without a screen: version comparison, update-manifest validation, spring physics and window placement. `bash scripts/test.sh` compiles it with `Tests/main.swift` and runs about 40 checks, on every push in CI.
+- **Core** imports only Foundation and CoreGraphics. It holds everything that can be reasoned about without a screen: version comparison, update-manifest validation, spring physics, window placement and the choice of how to hide the icons. `bash scripts/test.sh` compiles it with `Tests/main.swift` and runs about 50 checks, on every push in CI.
 - **App** holds everything that touches macOS: the window, drawing, Finder, the network, the keyboard and the user's settings. It is intentionally thin; decisions are made in Core.
 
 | File | Responsibility |
@@ -34,7 +36,7 @@ flowchart TB
 | `main.swift` | Starts the app; exits if another copy is already running. |
 | `AppDelegate.swift` | Owns the window, builds the menu, wires everything together. Two flags, `busy` (Finder restarting) and `updating`, keep operations from overlapping. |
 | `ButtonView.swift` | Draws the glass orb and runs its animations. Knows nothing about Finder. |
-| `DesktopController.swift` | The only code that hides or shows icons. |
+| `DesktopController.swift` | The only code that hides or shows icons. Executes the steps `HidingPlan` chooses. |
 | `Updater.swift` | Checks for, downloads, verifies and installs updates. |
 | `GlobalHotKey.swift` | System-wide shortcut through the Carbon hot-key API (no permissions needed). |
 | `Preferences.swift` | Every setting and its key. |
@@ -42,11 +44,17 @@ flowchart TB
 
 ## Hiding the desktop
 
-Finder draws the desktop icons and reads the `CreateDesktop` preference only when it starts. So ClearDesk:
+There are two methods, and `HidingPlan` (in Core) decides which steps to run from the wanted state, the mode, and what is currently set.
+
+**Fast mode** (macOS 14+, Stage Manager off). The window manager owns the "Show items on desktop" setting, stored as `StandardHideDesktopIcons` in `com.apple.WindowManager`. ClearDesk writes it with `defaults write`, and the desktop reacts immediately. Finder is not touched: no blink, no wait, nothing to interrupt.
+
+**Classic mode.** Finder reads `CreateDesktop` only when it starts, so ClearDesk:
 
 1. writes `CreateDesktop` (`false` hides the icons),
 2. runs `killall Finder`,
 3. waits until a Finder with a new process id is running (up to 8 seconds), then a moment more for the desktop to draw.
+
+Fast mode is used when the user wants it (menu, on by default) and `fastModeAvailable` is true: macOS 14 or newer, and Stage Manager off (Stage Manager has its own setting that this method does not control). Otherwise classic mode runs.
 
 ```mermaid
 sequenceDiagram
@@ -54,32 +62,37 @@ sequenceDiagram
     participant B as ButtonView
     participant A as AppDelegate
     participant D as DesktopController
-    participant F as Finder
+    participant S as macOS
     U->>B: click, or Control-Option-Command-D
     B->>A: onClick
-    A->>B: isBusy = true (a light orbits the rim)
-    A->>D: setHidden(target)
-    D->>D: defaults write CreateDesktop
-    D->>F: killall Finder
-    F-->>D: a new Finder process appears
+    A->>B: isBusy = true
+    A->>D: setHidden(target, fast)
+    D->>D: HidingPlan.steps(...)
+    alt fast mode
+        D->>S: defaults write StandardHideDesktopIcons
+        S-->>U: icons vanish at once
+    else classic mode
+        D->>S: defaults write CreateDesktop, killall Finder
+        S-->>D: a new Finder process appears
+    end
     D-->>A: completion(success)
     A->>B: setDesktopHidden(real state)
     B->>B: eye blinks, tint morphs
 ```
 
-Work happens on a private serial queue, so two toggles can never overlap, and the button shows the state that Finder really has rather than the one that was requested.
+Work happens on a private serial queue, so two toggles can never overlap, and the button shows the state the system really has rather than the one that was requested.
 
-**State is never stored by ClearDesk.** The preference itself is the truth. That is why the state survives quitting, crashes and restarts, and why the button re-reads it when you hover it, open the menu, or wake the Mac. If you change it in Terminal, the button catches up.
+**State is never stored by ClearDesk.** The two preferences are the truth: the icons are hidden if either says so. That is why the state survives quitting, crashes and restarts, why a change made in System Settings or Terminal is picked up (the button re-reads it when you hover it, open the menu, or wake the Mac), and why **showing** always undoes whichever method hid the icons, even one used by an older version.
 
 ### Why not cover the desktop with a window instead?
 
-An overlay showing the wallpaper would avoid restarting Finder, but it cannot match the wallpaper exactly: dynamic and video wallpapers, scaling modes, and per-display differences all show up as a visible seam. Restarting Finder is exact and robust, at a cost (below).
+An overlay showing the wallpaper cannot match the wallpaper exactly: dynamic and video wallpapers, scaling modes and per-display differences all show up as a visible seam. Both preference-based methods are exact.
 
 ### Known costs
 
-- Finder blinks for about a second, and Finder windows reappear after it restarts.
-- A file copy running in Finder at that moment is interrupted. ClearDesk cannot detect that.
-- If ClearDesk crashes while the icons are hidden, they stay hidden until it starts again, or until you run `defaults write com.apple.finder CreateDesktop -bool true; killall Finder`. Quitting from the menu always restores them first.
+- Classic mode: Finder blinks for about a second, Finder windows reappear after the restart, and a file copy running in Finder at that moment is interrupted. ClearDesk cannot detect that.
+- Fast mode relies on a system preference that Apple could change in a future macOS. If it ever stops working, **Fast Mode** can be switched off in the menu to fall back to classic mode.
+- If ClearDesk crashes while the icons are hidden, they stay hidden until it starts again, or until you restore them yourself: `defaults write com.apple.WindowManager StandardHideDesktopIcons -bool false` and `defaults write com.apple.finder CreateDesktop -bool true; killall Finder`. Quitting from the menu always restores them first.
 
 ## Updates
 
@@ -164,6 +177,6 @@ flowchart LR
 
 ## Ideas for later
 
-- On macOS 14 and newer, Stage Manager's "Show items on desktop" setting (`com.apple.WindowManager`) might allow hiding icons instantly without restarting Finder. It needs testing before it can be relied on.
+- Support for Stage Manager's own setting (`HideDesktop`), so Fast Mode works with Stage Manager on.
 - Notarization, if a developer account becomes available.
 - A Homebrew cask.

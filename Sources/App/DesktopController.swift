@@ -1,51 +1,104 @@
 import AppKit
 
-/// Hides and shows the desktop icons through Finder's `CreateDesktop` preference.
+/// Hides and shows the desktop icons. Two methods exist; `HidingPlan` (in Core) decides which steps run.
 ///
-/// Finder only reads that preference at launch, so a change means restarting Finder. This type does
-/// that off the main thread, one change at a time, and waits until the new Finder is really running.
+/// * **Fast mode** (macOS 14+, Stage Manager off): the "Show items on desktop" setting of the window
+///   manager. It takes effect immediately and Finder is not touched.
+/// * **Classic mode**: Finder's `CreateDesktop` preference. Finder reads it only at launch, so this restarts
+///   Finder and waits until the new Finder is really running.
+///
+/// The preferences themselves are the single source of truth; ClearDesk keeps no state of its own.
 enum DesktopController {
 
     private static let finderID = "com.apple.finder"
-    private static let queue = DispatchQueue(label: "io.github.aminshahsaheb.cleardesk.finder",
+    private static let windowManagerID = "com.apple.WindowManager"
+    private static let queue = DispatchQueue(label: "io.github.aminshahsaheb.cleardesk.desktop",
                                              qos: .userInitiated)
 
     // MARK: Reading (cheap, in-process, safe on the main thread)
 
-    /// True when Finder is currently set to not draw the desktop icons.
+    /// True when the icons are hidden by either method.
     static func isHidden() -> Bool {
-        let domain = finderID as CFString
-        let key = "CreateDesktop" as CFString
-        CFPreferencesAppSynchronize(domain)
-        guard let value = CFPreferencesCopyAppValue(key, domain) else { return false }
+        return finderHidden() || windowManagerHidden()
+    }
+
+    /// Whether the instant method can be used on this Mac: it needs macOS 14 or newer, and Stage Manager
+    /// has its own setting that this method does not control.
+    static var fastModeAvailable: Bool {
+        let version = OperatingSystemVersion(majorVersion: 14, minorVersion: 0, patchVersion: 0)
+        guard ProcessInfo.processInfo.isOperatingSystemAtLeast(version) else { return false }
+        if let value = readValue("GloballyEnabled", domain: windowManagerID), truthy(value) {
+            return false   // Stage Manager is on
+        }
+        return true
+    }
+
+    /// Finder's `CreateDesktop` is false: Finder does not draw the icons.
+    private static func finderHidden() -> Bool {
+        guard let value = readValue("CreateDesktop", domain: finderID) else { return false }
+        return !truthy(value)
+    }
+
+    /// `StandardHideDesktopIcons` is true: "Show items on desktop" is off.
+    private static func windowManagerHidden() -> Bool {
+        guard let value = readValue("StandardHideDesktopIcons", domain: windowManagerID) else { return false }
+        return truthy(value)
+    }
+
+    private static func readValue(_ key: String, domain: String) -> Any? {
+        CFPreferencesAppSynchronize(domain as CFString)
+        return CFPreferencesCopyAppValue(key as CFString, domain as CFString)
+    }
+
+    private static func truthy(_ value: Any) -> Bool {
         if let number = value as? NSNumber {
-            return !number.boolValue
+            return number.boolValue
         }
         if let text = value as? String {
-            return ["0", "false", "no"].contains(text.lowercased())
+            return ["1", "true", "yes"].contains(text.lowercased())
         }
         return false
     }
 
     // MARK: Changing
 
-    /// Hides (`true`) or shows (`false`) the icons. `completion` runs on the main queue once Finder is
-    /// back; its argument is false if the preference could not be written.
-    static func setHidden(_ hidden: Bool, completion: @escaping (Bool) -> Void) {
+    /// Hides (`true`) or shows (`false`) the icons. `completion` runs on the main queue once everything is
+    /// done; its argument is false if a preference could not be written.
+    static func setHidden(_ hidden: Bool, fast: Bool, completion: @escaping (Bool) -> Void) {
         queue.async {
-            let success = apply(hidden)
+            let success = apply(hidden, fast: fast)
             DispatchQueue.main.async { completion(success) }
         }
     }
 
-    private static func apply(_ hidden: Bool) -> Bool {
-        // CreateDesktop = false means "do not draw icons".
-        let value = hidden ? "false" : "true"
-        let writeStatus = run("/usr/bin/defaults", ["write", finderID, "CreateDesktop", "-bool", value])
-        guard writeStatus == 0 else {
-            Log.desktop.error("defaults write failed with status \(writeStatus)")
-            return false
+    private static func apply(_ hidden: Bool, fast: Bool) -> Bool {
+        let steps = HidingPlan.steps(wantHidden: hidden,
+                                     fastMode: fast,
+                                     finderHidden: finderHidden(),
+                                     windowManagerHidden: windowManagerHidden())
+        let verb = hidden ? "hide" : "show"
+        Log.desktop.info("Plan: \(steps.count) step(s) to \(verb, privacy: .public) the icons")
+
+        var success = true
+        for step in steps {
+            switch step {
+            case .windowManager(let value):
+                let written = writeBool(value, key: "StandardHideDesktopIcons", domain: windowManagerID)
+                if written {
+                    Thread.sleep(forTimeInterval: 0.15)   // let the desktop redraw
+                } else {
+                    success = false
+                }
+            case .finder(let value):
+                if !applyFinder(hidden: value) { success = false }
+            }
         }
+        return success
+    }
+
+    private static func applyFinder(hidden: Bool) -> Bool {
+        // CreateDesktop = false means "do not draw icons".
+        guard writeBool(!hidden, key: "CreateDesktop", domain: finderID) else { return false }
 
         let before = finderPIDs()
         let killStatus = run("/usr/bin/killall", ["Finder"])
@@ -53,9 +106,15 @@ enum DesktopController {
             Log.desktop.notice("killall Finder exited with status \(killStatus)")
         }
         waitForNewFinder(replacing: before)
-        let state = hidden ? "hidden" : "shown"
-        Log.desktop.info("Desktop icons are now \(state, privacy: .public)")
         return true
+    }
+
+    private static func writeBool(_ value: Bool, key: String, domain: String) -> Bool {
+        let status = run("/usr/bin/defaults", ["write", domain, key, "-bool", value ? "true" : "false"])
+        if status != 0 {
+            Log.desktop.error("defaults write \(domain, privacy: .public) \(key, privacy: .public) failed with status \(status)")
+        }
+        return status == 0
     }
 
     /// Waits (up to 8 s) until a Finder with a different process id is running, then a moment more so

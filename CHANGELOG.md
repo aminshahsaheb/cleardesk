@@ -5,6 +5,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-08
+
+### Added
+- **Fast Mode**: on macOS 14 and newer (with Stage Manager off), the desktop icons are now hidden and shown instantly through the "Show items on desktop" setting. Finder is no longer restarted, so there is no blink, no wait, and no risk of interrupting a file copy. It is on by default and can be turned off in the menu.
+- Icons hidden or shown in System Settings (Desktop & Dock) are picked up by the button as well.
+
+### Changed
+- Classic mode (restarting Finder) is still used on macOS 13, with Stage Manager on, or when Fast Mode is off.
+- Showing the icons always undoes whichever method hid them, including icons hidden by an older ClearDesk.
+- The choice of method lives in `Core/HidingPlan` and is covered by unit tests.
+
 ## [1.1.0] - 2026-12-08
 
 ### Added

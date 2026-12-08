@@ -131,6 +131,29 @@ let onSecond = CGRect(origin: CGPoint(x: 1400, y: 300), size: size)
 check(Placement.bestArea(for: onSecond, in: [screen, second]) == second, "the display with most overlap wins")
 check(Placement.bestArea(for: onSecond, in: []) == nil, "no displays means no area")
 
+// MARK: HidingPlan
+
+func plan(hide: Bool, fast: Bool, finder: Bool = false, windowManager: Bool = false) -> [HidingStep] {
+    return HidingPlan.steps(wantHidden: hide, fastMode: fast, finderHidden: finder, windowManagerHidden: windowManager)
+}
+
+check(plan(hide: true, fast: true) == [.windowManager(hidden: true)], "fast hide uses only the instant method")
+check(plan(hide: true, fast: true, windowManager: true) == [], "fast hide does nothing when already hidden that way")
+check(plan(hide: true, fast: false) == [.finder(hidden: true)], "classic hide restarts Finder")
+check(plan(hide: true, fast: false, finder: true) == [], "classic hide does nothing when already hidden that way")
+check(plan(hide: true, fast: false, windowManager: true) == [.finder(hidden: true), .windowManager(hidden: false)],
+      "classic hide switches over from the instant method, Finder first")
+check(plan(hide: false, fast: true, windowManager: true) == [.windowManager(hidden: false)],
+      "showing after a fast hide is instant")
+check(plan(hide: false, fast: true, finder: true) == [.finder(hidden: false)],
+      "showing icons hidden by an older version restores Finder")
+check(plan(hide: false, fast: false, finder: true, windowManager: true)
+        == [.windowManager(hidden: false), .finder(hidden: false)],
+      "showing undoes both methods")
+check(plan(hide: false, fast: true) == [], "showing an already visible desktop does nothing")
+check(plan(hide: false, fast: false, windowManager: true) == [.windowManager(hidden: false)],
+      "showing works the same in classic mode")
+
 // MARK: Result
 
 print("\(checks - failures)/\(checks) checks passed")

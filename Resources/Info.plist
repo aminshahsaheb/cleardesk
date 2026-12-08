@@ -26,6 +26,8 @@
   <string>public.app-category.utilities</string>
   <key>LSUIElement</key>
   <true/>
+  <key>LSMultipleInstancesProhibited</key>
+  <true/>
   <key>NSHighResolutionCapable</key>
   <true/>
   <key>NSPrincipalClass</key>

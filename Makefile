@@ -1,4 +1,8 @@
-.PHONY: build install uninstall clean
+.PHONY: build test install uninstall clean
+
+# Run the unit tests for the pure logic.
+test:
+	bash scripts/test.sh
 
 # Build for this Mac only (fast).
 build:

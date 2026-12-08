@@ -1,7 +1,6 @@
 import Cocoa
 
-// ClearDesk — entry point.
-// Only one copy may run at a time.
+// ClearDesk: entry point. Only one copy may run at a time.
 let bundleID = Bundle.main.bundleIdentifier ?? "io.github.aminshahsaheb.cleardesk"
 let myPID = ProcessInfo.processInfo.processIdentifier
 let otherCopies = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)

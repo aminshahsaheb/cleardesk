@@ -5,12 +5,29 @@ on:
     branches: [main]
   pull_request:
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  build:
-    name: Build (macOS)
-    runs-on: macos-latest
+  lint:
+    name: Lint shell scripts
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      - name: ShellCheck
+        run: shellcheck -S warning install.sh uninstall.sh scripts/*.sh
+
+  build:
+    name: Test and build (macOS)
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unit tests
+        run: bash scripts/test.sh
 
       - name: Build universal app
         run: bash scripts/build.sh 0.0.0-ci

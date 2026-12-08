@@ -2,19 +2,23 @@ import Cocoa
 
 /// The floating glass orb.
 ///
-/// Drawn entirely with Core Graphics: tinted translucent glass, a bright rim, a soft specular highlight
-/// and a caustic glow on the far edge. It behaves like a drop of liquid:
-///   * hover and press use a springy "jelly" scale with overshoot,
+/// Drawn entirely with Core Graphics: tinted translucent glass, a bright rim, a soft specular highlight and a
+/// caustic glow on the far edge. It behaves like a drop of liquid:
+///   * hover and press use a springy "jelly" scale,
 ///   * dragging stretches the orb along the motion and lets it wobble back,
 ///   * a click sends out a ripple,
 ///   * toggling makes the eye blink while the glass tint morphs,
 ///   * while Finder restarts a small light orbits the rim.
+/// All motion is time-based (independent of the frame rate) and switches off with "Reduce motion".
 final class ButtonView: NSView {
 
     /// Size of the (transparent) window that hosts the orb; leaves room for glow, ripple and stretch.
     static let side: CGFloat = 96
+    static let orbDiameter: CGFloat = 56
+    /// Transparent margin between the window edge and the orb.
+    static var orbInset: CGFloat { return (side - orbDiameter) / 2 }
 
-    private let diameter: CGFloat = 56
+    private var diameter: CGFloat { return ButtonView.orbDiameter }
 
     private enum Palette {
         // Glass tint while the icons are visible (click hides them): sky blue -> violet
@@ -26,7 +30,7 @@ final class ButtonView: NSView {
         static let white = NSColor(calibratedRed: 1, green: 1, blue: 1, alpha: 1)
     }
 
-    // MARK: State
+    // MARK: Public state and callbacks
 
     private(set) var desktopHidden = false
 
@@ -39,27 +43,39 @@ final class ButtonView: NSView {
 
     var onClick: (() -> Void)?
     var onMoved: (() -> Void)?
+    var onHoverBegan: (() -> Void)?
     var menuBuilder: (() -> NSMenu)?
 
     // MARK: Animation state
 
-    private var hovering = false { didSet { startAnimating() } }
+    private var hovering = false {
+        didSet {
+            if hovering && !oldValue { onHoverBegan?() }
+            startAnimating()
+        }
+    }
     private var pressed = false { didSet { startAnimating() } }
 
-    private var scale: CGFloat = 1.0
-    private var scaleVelocity: CGFloat = 0.0
-    private var hoverAmount: CGFloat = 0.0
-    private var blend: CGFloat = 0.0               // 0 = "icons shown" tint, 1 = "icons hidden" tint
-    private var blendTarget: CGFloat = 0.0
-    private var blinkPhase: CGFloat = 1.0          // 1 = eye open and idle
+    private var scaleSpring = Spring(value: 1, target: 1, stiffness: 900, damping: 27)
+    private var stretchX = Spring(value: 0, target: 0, stiffness: 700, damping: 22)
+    private var stretchY = Spring(value: 0, target: 0, stiffness: 700, damping: 22)
+    private var hoverAmount: CGFloat = 0            // 0...1, brightens the glass under the cursor
+    private var blend: CGFloat = 0                  // 0 = "icons shown" tint, 1 = "icons hidden" tint
+    private var blendTarget: CGFloat = 0
+    private var blinkElapsed: Double = 1            // >= blinkDuration means idle
+    private let blinkDuration: Double = 0.26
+    private var rippleElapsed: Double = 1           // >= rippleDuration means idle
+    private let rippleDuration: Double = 0.5
     private var iconShowsHidden = false
-    private var rippleProgress: CGFloat = 1.0      // 1 = no ripple running
-    private var stretch = CGPoint.zero
-    private var stretchVelocity = CGPoint.zero
-    private var spinAngle: CGFloat = 90.0
+    private var spinAngle: CGFloat = 90
+    private var lastTick: TimeInterval = 0
     private var animationTimer: Timer?
 
-    private var targetScale: CGFloat {
+    private var reduceMotion: Bool {
+        return NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    }
+
+    private var targetScale: Double {
         return pressed ? 0.90 : (hovering ? 1.07 : 1.0)
     }
 
@@ -82,36 +98,73 @@ final class ButtonView: NSView {
 
     /// Switches the look between "icons shown" and "icons hidden".
     func setDesktopHidden(_ hidden: Bool, animated: Bool) {
+        let changed = hidden != desktopHidden
         desktopHidden = hidden
         blendTarget = hidden ? 1.0 : 0.0
         toolTip = hidden ? "Show desktop icons" : "Hide desktop icons"
-        if animated {
-            blinkPhase = 0.0
+        NSAccessibility.post(element: self, notification: .valueChanged)
+
+        if animated && changed && !reduceMotion {
+            blinkElapsed = 0
+            startAnimating()
+        } else if animated {
             startAnimating()
         } else {
             blend = blendTarget
-            blinkPhase = 1.0
+            blinkElapsed = blinkDuration
             iconShowsHidden = hidden
             needsDisplay = true
         }
     }
 
+    /// A little "pop" when the orb first appears.
+    func popIn() {
+        guard !reduceMotion else { return }
+        scaleSpring.value = 0.15
+        scaleSpring.velocity = 0
+        startAnimating()
+    }
+
+    // MARK: Accessibility
+
+    override func isAccessibilityElement() -> Bool { return true }
+    override func accessibilityRole() -> NSAccessibility.Role? { return .button }
+    override func accessibilityLabel() -> String? {
+        return desktopHidden ? "Show desktop icons" : "Hide desktop icons"
+    }
+    override func accessibilityPerformPress() -> Bool {
+        onClick?()
+        return true
+    }
+
     // MARK: Mouse
+
+    private func orbContains(_ point: NSPoint) -> Bool {
+        let distance = hypot(point.x - bounds.midX, point.y - bounds.midY)
+        return distance <= diameter / 2 + 6
+    }
+
+    private func updateHover(_ event: NSEvent) {
+        hovering = orbContains(convert(event.locationInWindow, from: nil))
+    }
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         for area in trackingAreas { removeTrackingArea(area) }
         addTrackingArea(NSTrackingArea(
             rect: bounds,
-            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect],
             owner: self,
             userInfo: nil))
     }
 
-    override func mouseEntered(with event: NSEvent) { hovering = true }
+    override func mouseEntered(with event: NSEvent) { updateHover(event) }
+    override func mouseMoved(with event: NSEvent) { updateHover(event) }
     override func mouseExited(with event: NSEvent) { hovering = false }
 
     override func mouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        guard orbContains(point) else { return }
         if event.modifierFlags.contains(.control) {
             showMenu(for: event)
             return
@@ -133,15 +186,20 @@ final class ButtonView: NSView {
 
         window?.setFrameOrigin(NSPoint(x: windowStart.x + dx, y: windowStart.y + dy))
 
-        // Stretch the orb along the direction of motion; the spring pulls it back.
-        var sx = stretch.x * 0.4 + (current.x - lastMouse.x) * 0.9
-        var sy = stretch.y * 0.4 + (current.y - lastMouse.y) * 0.9
-        let length = hypot(sx, sy)
-        if length > 18 {
-            sx *= 18 / length
-            sy *= 18 / length
+        if !reduceMotion {
+            // Stretch the orb along the direction of motion; the springs pull it back to a circle.
+            var sx = Double(stretchX.value) * 0.4 + Double(current.x - lastMouse.x) * 0.9
+            var sy = Double(stretchY.value) * 0.4 + Double(current.y - lastMouse.y) * 0.9
+            let length = hypot(sx, sy)
+            if length > 18 {
+                sx *= 18 / length
+                sy *= 18 / length
+            }
+            stretchX.value = sx
+            stretchX.velocity = 0
+            stretchY.value = sy
+            stretchY.velocity = 0
         }
-        stretch = CGPoint(x: sx, y: sy)
         lastMouse = current
         startAnimating()
     }
@@ -152,13 +210,14 @@ final class ButtonView: NSView {
         if moved {
             onMoved?()
         } else {
-            rippleProgress = 0.0
+            if !reduceMotion { rippleElapsed = 0 }
             startAnimating()
             onClick?()
         }
     }
 
     override func rightMouseDown(with event: NSEvent) {
+        guard orbContains(convert(event.locationInWindow, from: nil)) else { return }
         showMenu(for: event)
     }
 
@@ -171,7 +230,9 @@ final class ButtonView: NSView {
 
     private func startAnimating() {
         guard animationTimer == nil else { return }
-        let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] t in
+        lastTick = ProcessInfo.processInfo.systemUptime
+        let rate = Double(min(120, max(30, window?.screen?.maximumFramesPerSecond ?? 60)))
+        let timer = Timer(timeInterval: 1.0 / rate, repeats: true) { [weak self] t in
             self?.tick(t)
         }
         RunLoop.main.add(timer, forMode: .common)
@@ -179,22 +240,20 @@ final class ButtonView: NSView {
     }
 
     private func tick(_ timer: Timer) {
+        let now = ProcessInfo.processInfo.systemUptime
+        let dt = min(0.05, max(0.0, now - lastTick))
+        lastTick = now
+        let reduce = reduceMotion
         var active = false
 
-        // Jelly scale: a damped spring, so it overshoots a little and settles.
-        let scaleError = targetScale - scale
-        scaleVelocity = scaleVelocity * 0.74 + scaleError * 0.20
-        scale += scaleVelocity
-        if abs(scaleError) > 0.001 || abs(scaleVelocity) > 0.001 {
-            active = true
-        } else {
-            scale = targetScale
-            scaleVelocity = 0
-        }
+        // Jelly scale.
+        scaleSpring.target = targetScale
+        if reduce { scaleSpring.snap() } else { scaleSpring.step(dt) }
+        if !scaleSpring.isSettled { active = true }
 
         // Hover glow.
         let hoverTarget: CGFloat = hovering ? 1.0 : 0.0
-        hoverAmount += (hoverTarget - hoverAmount) * 0.20
+        hoverAmount += (hoverTarget - hoverAmount) * CGFloat(1 - exp(-dt * 14))
         if abs(hoverTarget - hoverAmount) > 0.005 {
             active = true
         } else {
@@ -202,41 +261,41 @@ final class ButtonView: NSView {
         }
 
         // Tint morph between the two states.
-        blend += (blendTarget - blend) * 0.14
-        if abs(blendTarget - blend) > 0.004 {
-            active = true
-        } else {
+        blend += (blendTarget - blend) * CGFloat(1 - exp(-dt * 8))
+        if reduce || abs(blendTarget - blend) <= 0.004 {
             blend = blendTarget
+        } else {
+            active = true
         }
 
         // Blink: the icon swaps while the eye is closed.
-        if blinkPhase < 1.0 {
-            blinkPhase = min(1.0, blinkPhase + 0.07)
-            if blinkPhase >= 0.5 { iconShowsHidden = desktopHidden }
+        if blinkElapsed < blinkDuration {
+            blinkElapsed += dt
+            if blinkElapsed >= blinkDuration * 0.5 { iconShowsHidden = desktopHidden }
             active = true
+        } else {
+            iconShowsHidden = desktopHidden
         }
 
         // Click ripple.
-        if rippleProgress < 1.0 {
-            rippleProgress = min(1.0, rippleProgress + 0.05)
+        if rippleElapsed < rippleDuration {
+            rippleElapsed += dt
             active = true
         }
 
         // Drag stretch springs back to a perfect circle.
-        stretchVelocity.x = stretchVelocity.x * 0.70 - stretch.x * 0.22
-        stretchVelocity.y = stretchVelocity.y * 0.70 - stretch.y * 0.22
-        stretch.x += stretchVelocity.x
-        stretch.y += stretchVelocity.y
-        if hypot(stretch.x, stretch.y) > 0.05 || hypot(stretchVelocity.x, stretchVelocity.y) > 0.05 {
-            active = true
+        if reduce {
+            stretchX.snap()
+            stretchY.snap()
         } else {
-            stretch = .zero
-            stretchVelocity = .zero
+            stretchX.step(dt)
+            stretchY.step(dt)
         }
+        if !stretchX.isSettled || !stretchY.isSettled { active = true }
 
         // Busy light orbiting the rim while Finder restarts.
         if isBusy {
-            spinAngle -= 7
+            spinAngle -= CGFloat(dt * 420)
             active = true
         }
 
@@ -314,6 +373,9 @@ final class ButtonView: NSView {
         let bottom = mixed(Palette.shownBottom, Palette.hiddenBottom, blend)
         let middle = mixed(top, bottom, 0.5)
         let light = mixed(top, Palette.white, 0.35)
+
+        let scale = CGFloat(scaleSpring.value)
+        let stretch = CGPoint(x: CGFloat(stretchX.value), y: CGFloat(stretchY.value))
 
         context.saveGState()
         context.setAlpha(isBusy ? 0.88 : 1.0)
@@ -393,15 +455,16 @@ final class ButtonView: NSView {
                   color: NSColor.white.withAlphaComponent(0.50 + 0.20 * hoverAmount))
 
         // 7. Click ripple.
-        if rippleProgress < 1.0 {
-            let eased = 1.0 - pow(1.0 - rippleProgress, 2.0)
+        if rippleElapsed < rippleDuration {
+            let progress = CGFloat(rippleElapsed / rippleDuration)
+            let eased = 1.0 - pow(1.0 - progress, 2.0)
             let radius = (d / 2) * (1.0 + 0.42 * eased)
             let ripple = NSBezierPath(ovalIn: NSRect(x: center.x - radius,
                                                      y: center.y - radius,
                                                      width: radius * 2,
                                                      height: radius * 2))
             ripple.lineWidth = 2.0 - eased
-            NSColor.white.withAlphaComponent(0.55 * (1.0 - rippleProgress)).setStroke()
+            NSColor.white.withAlphaComponent(0.55 * (1.0 - progress)).setStroke()
             ripple.stroke()
         }
 
@@ -411,8 +474,9 @@ final class ButtonView: NSView {
                       color: light.withAlphaComponent(0.95))
         }
 
-        // 9. Icon, with a soft shadow; squashed flat while the eye blinks.
-        let eyeScale = max(0.04, 1.0 - 0.93 * sin(CGFloat.pi * blinkPhase))
+        // 9. Icon with a soft shadow, squashed flat while the eye blinks.
+        let blinkProgress = CGFloat(min(1.0, blinkElapsed / blinkDuration))
+        let eyeScale = max(0.04, 1.0 - 0.93 * sin(CGFloat.pi * blinkProgress))
         context.saveGState()
         context.translateBy(x: center.x, y: center.y)
         context.scaleBy(x: 1.0, y: eyeScale)

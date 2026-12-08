@@ -3,12 +3,40 @@
 All notable changes to ClearDesk are listed here.
 The format follows [Keep a Changelog](https://keepachangelog.com/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+## [1.1.0] - 2026-12-08
+
+### Added
+- Global keyboard shortcut Control-Option-Command-D to hide or show the desktop (can be turned off in the menu).
+- "Hide from Screen Recordings" option, on by default, so the button stays out of screenshots and screen sharing where macOS allows it.
+- The button clings to a nearby screen edge after you drag it, and can never be lost off-screen. New "Reset Button Position" menu item.
+- The button pops in on launch, checks the real desktop state when you hover it or open the menu, and follows changes made elsewhere (for example in Terminal).
+- VoiceOver support, and "Reduce motion" is respected.
+- `docs/ARCHITECTURE.md`, `SECURITY.md`, and a unit test suite (`make test`).
+
+### Changed
+- ClearDesk now waits until Finder is really back before it re-enables the button, so a quick double click can no longer fight a restarting Finder.
+- Updates are described by a small `latest.json` file on each release and verified with a SHA-256 checksum. Checking no longer uses the GitHub API, so it has no rate limit.
+- Animations are time-based, so they feel identical on 60 Hz and 120 Hz displays.
+- Only the glass orb itself reacts to the mouse; the transparent margin around it no longer lights up or captures clicks.
+- The installer verifies the download against its checksum and can install a specific version.
+- The code is split into a tested `Core` layer and the macOS `App` layer; settings and logging each live in one place.
+
+### Security
+- Updates may only be downloaded from this repository's releases, and must match the published checksum, bundle identifier and code signature.
+- The update helper refuses to touch anything that is not an `.app` and logs to `~/Library/Logs/ClearDesk/update.log`.
+
+## [1.0.1] - 2026-12-07
+
+### Added
+- Liquid-glass look: tinted translucent orb with rim light, specular highlight and caustic glow.
+- Jelly spring animations, drag stretch, click ripple, eye blink on toggle and a working light while Finder restarts.
+
 ## [1.0.0] - 2026-12-07
 
 ### Added
-- Floating liquid-glass button that hides and shows all desktop icons with one click.
-- Jelly spring animations, drag stretch, click ripple, eye blink on toggle and a working light while Finder restarts.
-- Drag the button anywhere; its position is remembered.
+- Floating round button that hides and shows all desktop icons with one click.
 - Right-click menu: check for updates, automatic updates, launch at login, quit.
 - Automatic updates from GitHub Releases (checked at launch and every 6 hours).
 - Universal build (Apple Silicon and Intel), macOS 13 or newer.

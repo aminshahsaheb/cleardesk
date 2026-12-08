@@ -3,6 +3,7 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/aminshahsaheb/cleardesk/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/aminshahsaheb/cleardesk/ci.yml?branch=main&style=flat-square&label=CI"></a>
   <a href="https://github.com/aminshahsaheb/cleardesk/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/aminshahsaheb/cleardesk?style=flat-square"></a>
   <img alt="Platform: macOS 13+" src="https://img.shields.io/badge/macOS-13%2B-blue?style=flat-square">
   <img alt="Apple Silicon and Intel" src="https://img.shields.io/badge/Apple%20Silicon%20%2B%20Intel-universal-8A4FF5?style=flat-square">
@@ -11,10 +12,11 @@
 
 **ClearDesk** is a tiny floating glass button for macOS. Click it and every icon and file on your desktop disappears. Click it again and they all come back. Perfect for screen sharing, recordings, screenshots, or just a moment of calm.
 
-- **One click.** Hide or show the whole desktop.
+- **One click, or one shortcut.** Hide or show the whole desktop with the button or with <kbd>⌃</kbd><kbd>⌥</kbd><kbd>⌘</kbd><kbd>D</kbd>.
 - **Liquid glass.** A translucent, tinted orb with a bright rim and a springy, jelly-like feel.
-- **Always within reach.** The button floats above every window and every Space, and you can drag it anywhere.
-- **Updates itself.** Installed copies pick up new releases automatically.
+- **Always within reach.** It floats above every window and every Space, clings to the screen edge, and you can drag it anywhere.
+- **Stays out of your recordings.** The button asks macOS to leave it out of screenshots and screen sharing.
+- **Updates itself.** Installed copies pick up new releases automatically, verified by checksum.
 - **Small and private.** No account, no tracking, no network use except checking GitHub for updates.
 
 <p align="center">
@@ -27,10 +29,12 @@ The button is drawn natively with Core Graphics and behaves like a drop of liqui
 
 - **Glass:** tinted translucent body, rim light, a specular highlight and a caustic glow on the far edge. Blue-violet when your icons are visible, amber-pink when they are hidden.
 - **Jelly:** hover and press use a damped spring, so the orb overshoots slightly and settles.
-- **Stretch:** drag it and it elongates along the motion, then wobbles back into a circle.
+- **Stretch:** drag it and it elongates along the motion, then wobbles back into a circle and clings to a nearby edge.
 - **Ripple:** every click sends out a ring.
 - **Blink:** toggling makes the eye blink while the tint morphs to the new state.
 - **Working light:** while Finder restarts, a small light orbits the rim.
+
+All motion is time-based, so it feels the same on 60 Hz and 120 Hz displays, and it switches off when *Reduce motion* is enabled in System Settings. The button also works with VoiceOver.
 
 ## Install
 
@@ -40,9 +44,11 @@ Paste this into Terminal:
 curl -fsSL https://raw.githubusercontent.com/aminshahsaheb/cleardesk/main/install.sh | bash
 ```
 
-That downloads the latest release, installs `ClearDesk.app` into `/Applications` and opens it. A round button appears at the bottom-right of your screen.
+That downloads the latest release, checks its checksum, installs `ClearDesk.app` into `/Applications` and opens it. A glass button appears at the bottom-right of your screen.
 
 > **Why Terminal?** ClearDesk is not notarized by Apple (that needs a paid developer account). Installing through the command above avoids the "unidentified developer" warning that appears when you download an app through a browser.
+
+To install a specific version: `CLEARDESK_VERSION=v1.1.0 bash install.sh` after downloading `install.sh`.
 
 If you prefer to download `ClearDesk.zip` from the [Releases](https://github.com/aminshahsaheb/cleardesk/releases/latest) page yourself, macOS will block the first launch. Unzip it, move it to Applications, then run:
 
@@ -55,25 +61,29 @@ xattr -dr com.apple.quarantine /Applications/ClearDesk.app
 | Action | What it does |
 | --- | --- |
 | **Click** | Hide the desktop icons (blue button), or show them again (orange button) |
-| **Drag** | Move the button anywhere; its position is remembered |
+| <kbd>⌃</kbd><kbd>⌥</kbd><kbd>⌘</kbd><kbd>D</kbd> | The same, from anywhere |
+| **Drag** | Move the button; it clings to nearby edges and its position is remembered |
 | **Right-click** | Open the menu |
 
 The right-click menu has:
 
+- **Hide / Show Desktop Icons**
 - **Check for Updates…** to look for a new version right now
 - **Update Automatically** to turn automatic updates on or off
 - **Launch at Login** to start ClearDesk with your Mac
-- **ClearDesk on GitHub** and **Quit ClearDesk**
+- **Keyboard Shortcut ⌃⌥⌘D** to turn the shortcut on or off
+- **Hide from Screen Recordings** to keep the button out of captures
+- **Reset Button Position**, **ClearDesk on GitHub** and **Quit ClearDesk**
 
 Quitting from the menu always brings your desktop icons back first.
 
 ## How automatic updates work
 
-1. About 10 seconds after launch, and then every 6 hours, ClearDesk asks GitHub for the latest release of this repository.
-2. If the version is newer, it downloads `ClearDesk.zip`, checks that the bundle identifier matches and that the code signature is intact.
+1. About 10 seconds after launch, and then every 6 hours, ClearDesk reads `latest.json` from the newest release of this repository.
+2. If the version is newer and your macOS is new enough, it downloads `ClearDesk.zip` and checks the SHA-256, the bundle identifier and the code signature.
 3. It quits, swaps in the new app and reopens itself. Your hidden or shown state is kept.
 
-Turn this off any time with **Update Automatically** in the menu. If an automatic install ever fails, ClearDesk will not retry the same version for 24 hours, and you can always re-run the install command.
+Turn this off any time with **Update Automatically** in the menu. If an automatic install ever fails, ClearDesk keeps running the current version, will not retry the same update for 24 hours, and writes details to `~/Library/Logs/ClearDesk/update.log`. You can always re-run the install command. The full trust model is in [SECURITY.md](SECURITY.md).
 
 ## Uninstall
 
@@ -91,9 +101,19 @@ This removes the app and restores your desktop icons. If you had enabled **Launc
 defaults write com.apple.finder CreateDesktop -bool true; killall Finder
 ```
 
-**The Finder blinks when I click.** That is expected. Hiding the desktop works by restarting Finder, which takes about a second.
+**The Finder blinks when I click.** That is expected. Hiding the desktop works by restarting Finder, which takes about a second. Avoid toggling while Finder is copying files, because the restart interrupts the copy.
+
+**The button still shows up in my recording.** *Hide from Screen Recordings* asks macOS to exclude it, but macOS and some capture tools decide whether to honor that. Move the button off the recorded area, or hide it behind a window.
+
+**The keyboard shortcut does nothing.** Another app may already use ⌃⌥⌘D. Quit that app, or turn the shortcut off in the menu.
 
 **macOS asks whether ClearDesk may modify apps.** This can happen during an automatic update on recent macOS versions. Allow it, or re-run the install command to update.
+
+**Something else is wrong.** Watch the live log while you reproduce it:
+
+```bash
+log stream --predicate 'subsystem == "io.github.aminshahsaheb.cleardesk"' --level debug
+```
 
 ## Build from source
 
@@ -102,6 +122,7 @@ You need the Xcode Command Line Tools (`xcode-select --install`).
 ```bash
 git clone https://github.com/aminshahsaheb/cleardesk.git
 cd cleardesk
+make test           # unit tests for the pure logic
 make install        # builds for this Mac and installs into ~/Applications
 ```
 
@@ -115,37 +136,49 @@ make clean
 ### Project layout
 
 ```
-Sources/            Swift source (AppKit, no dependencies)
-  main.swift          entry point
-  AppDelegate.swift   window, menu, toggle and update flow
-  ButtonView.swift    the animated round button
-  DesktopController.swift   hides / shows the desktop via Finder
-  Updater.swift       GitHub Releases updater
+Sources/Core/         Pure logic, unit-tested (Foundation only)
+  SemanticVersion.swift   version parsing and comparison
+  UpdateManifest.swift    validation of latest.json
+  Spring.swift            frame-rate independent spring physics
+  Placement.swift         keeping the orb on screen, edge snapping
+Sources/App/          The macOS app (AppKit)
+  main.swift              entry point
+  AppDelegate.swift       window, menu, toggle and update flow
+  ButtonView.swift        the animated glass orb
+  DesktopController.swift hides / shows the desktop via Finder
+  Updater.swift           GitHub Releases updater
+  GlobalHotKey.swift      system-wide shortcut
+  Preferences.swift       all settings
+  Log.swift               logging
+Tests/main.swift      Dependency-free test runner
 Resources/Info.plist
-assets/             app icon, banner, button images
-scripts/            build.sh, make-icns.sh
-install.sh          one-line installer
-uninstall.sh        uninstaller
-.github/workflows/  CI build and release automation
+assets/               app icon, banner, button images
+scripts/              build, test, icon, manifest and release-notes scripts
+docs/ARCHITECTURE.md  how it all fits together
+install.sh            one-line installer
+uninstall.sh          uninstaller
+.github/workflows/    CI (lint, test, build) and release automation
 ```
+
+How the pieces fit together, and why, is explained in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Releasing a new version
 
 Maintainers only:
 
-1. Add the changes to `CHANGELOG.md` and commit them to `main`.
+1. Move the notes from **Unreleased** to a new `## [X.Y.Z] - date` section in `CHANGELOG.md` and commit to `main`. The release is refused without it, and that section becomes the release notes.
 2. Tag and push:
 
    ```bash
-   git tag v1.0.1
-   git push origin v1.0.1
+   git tag vX.Y.Z
+   git push origin vX.Y.Z
    ```
 
-3. The **Release** workflow builds the universal app and publishes `ClearDesk.zip` on the Releases page. Every installed copy updates itself within a few hours.
+3. The **Release** workflow runs the tests, builds the universal app and publishes `ClearDesk.zip`, its checksum and `latest.json`. Every installed copy updates itself within a few hours.
 
 ## Contributing
 
-Issues and pull requests are welcome. Please open an issue first for larger changes.
+Issues and pull requests are welcome. Please open an issue first for larger changes, and run `make test` before you send a pull request.
 
 ## Acknowledgements
 

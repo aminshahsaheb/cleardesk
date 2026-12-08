@@ -6,6 +6,8 @@ enum Preferences {
     private enum Key {
         static let autoUpdate = "autoUpdateEnabled"
         static let fastMode = "fastModeEnabled"
+        static let hideWidgets = "alsoHideWidgets"
+        static let widgetsKeyHiddenByUs = "widgetsKeyHiddenByClearDesk"
         static let globalShortcut = "globalShortcutEnabled"
         static let hideFromCapture = "hideFromScreenCapture"
         static let windowOrigin = "buttonWindowOrigin"
@@ -29,6 +31,24 @@ enum Preferences {
     static var fastMode: Bool {
         get { return bool(Key.fastMode, default: true) }
         set { defaults.set(newValue, forKey: Key.fastMode) }
+    }
+
+    /// Also hide the desktop widgets (macOS 14+) together with the icons (on by default).
+    static var hideWidgets: Bool {
+        get { return bool(Key.hideWidgets, default: true) }
+        set { defaults.set(newValue, forKey: Key.hideWidgets) }
+    }
+
+    /// The widgets key ClearDesk set to "hidden", so that showing can put exactly that back.
+    static var widgetsKeyHiddenByUs: String? {
+        get { return defaults.string(forKey: Key.widgetsKeyHiddenByUs) }
+        set {
+            if let key = newValue {
+                defaults.set(key, forKey: Key.widgetsKeyHiddenByUs)
+            } else {
+                defaults.removeObject(forKey: Key.widgetsKeyHiddenByUs)
+            }
+        }
     }
 
     /// Global keyboard shortcut Control-Option-Command-D (on by default).

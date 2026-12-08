@@ -160,7 +160,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         buttonView.isBusy = true
         let target = !buttonView.desktopHidden
 
-        DesktopController.setHidden(target, fast: useFastMode) { [weak self] success in
+        DesktopController.setHidden(target, fast: useFastMode, alsoWidgets: Preferences.hideWidgets) { [weak self] success in
             guard let self = self else { return }
             if !success { Log.app.error("Changing the desktop icons failed") }
             self.buttonView.setDesktopHidden(DesktopController.isHidden(), animated: true)
@@ -208,8 +208,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         if DesktopController.fastModeAvailable {
             menu.addItem(checkable("Fast Mode (no Finder restart)", #selector(toggleFastMode), Preferences.fastMode))
+            menu.addItem(checkable("Also Hide Desktop Widgets", #selector(toggleWidgets), Preferences.hideWidgets))
         } else {
-            let unavailable = NSMenuItem(title: "Fast Mode unavailable (needs macOS 14, Stage Manager off)",
+            let unavailable = NSMenuItem(title: "Fast Mode unavailable (needs macOS 14)",
                                          action: nil,
                                          keyEquivalent: "")
             unavailable.isEnabled = false
@@ -251,6 +252,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func toggleFastMode() {
         Preferences.fastMode = !Preferences.fastMode
+    }
+
+    @objc private func toggleWidgets() {
+        Preferences.hideWidgets = !Preferences.hideWidgets
     }
 
     @objc private func toggleShortcut() {
@@ -295,7 +300,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         busy = true
         buttonView.isBusy = true
-        DesktopController.setHidden(false, fast: false) { _ in
+        DesktopController.setHidden(false, fast: false, alsoWidgets: false) { _ in
             NSApp.terminate(nil)
         }
     }

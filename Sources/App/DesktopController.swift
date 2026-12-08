@@ -1,13 +1,16 @@
 import AppKit
 
-/// Hides and shows the desktop icons. Two methods exist; `HidingPlan` (in Core) decides which steps run.
+/// Hides and shows the desktop icons (and, optionally, the desktop widgets).
 ///
-/// * **Fast mode** (macOS 14+, Stage Manager off): the "Show items on desktop" setting of the window
-///   manager. It takes effect immediately and Finder is not touched.
+/// Two methods exist for the icons; `HidingPlan` (in Core) decides which steps run:
+/// * **Fast mode** (macOS 14+): the "Show items on desktop" setting of the window manager. It takes effect
+///   immediately and Finder is not touched. macOS keeps one key for the normal desktop and another for
+///   Stage Manager (`WindowManagerKeys`); ClearDesk uses whichever matches the current state.
 /// * **Classic mode**: Finder's `CreateDesktop` preference. Finder reads it only at launch, so this restarts
 ///   Finder and waits until the new Finder is really running.
 ///
-/// The preferences themselves are the single source of truth; ClearDesk keeps no state of its own.
+/// The preferences themselves are the source of truth. The only thing ClearDesk remembers is which widgets
+/// key it switched, so that showing can put back exactly that and never override the user's own choice.
 enum DesktopController {
 
     private static let finderID = "com.apple.finder"
@@ -19,18 +22,22 @@ enum DesktopController {
 
     /// True when the icons are hidden by either method.
     static func isHidden() -> Bool {
-        return finderHidden() || windowManagerHidden()
+        return finderHidden() || windowManagerHidden(using: currentKeys())
     }
 
-    /// Whether the instant method can be used on this Mac: it needs macOS 14 or newer, and Stage Manager
-    /// has its own setting that this method does not control.
+    /// The instant method and the widgets option need macOS 14 or newer.
     static var fastModeAvailable: Bool {
         let version = OperatingSystemVersion(majorVersion: 14, minorVersion: 0, patchVersion: 0)
-        guard ProcessInfo.processInfo.isOperatingSystemAtLeast(version) else { return false }
-        if let value = readValue("GloballyEnabled", domain: windowManagerID), truthy(value) {
-            return false   // Stage Manager is on
-        }
-        return true
+        return ProcessInfo.processInfo.isOperatingSystemAtLeast(version)
+    }
+
+    private static func stageManagerEnabled() -> Bool {
+        guard let value = readValue("GloballyEnabled", domain: windowManagerID) else { return false }
+        return truthy(value)
+    }
+
+    private static func currentKeys() -> WindowManagerKeys {
+        return WindowManagerKeys.forStageManager(stageManagerEnabled())
     }
 
     /// Finder's `CreateDesktop` is false: Finder does not draw the icons.
@@ -39,9 +46,9 @@ enum DesktopController {
         return !truthy(value)
     }
 
-    /// `StandardHideDesktopIcons` is true: "Show items on desktop" is off.
-    private static func windowManagerHidden() -> Bool {
-        guard let value = readValue("StandardHideDesktopIcons", domain: windowManagerID) else { return false }
+    /// The window manager's "hide icons" key (for the current Stage Manager state) is true.
+    private static func windowManagerHidden(using keys: WindowManagerKeys) -> Bool {
+        guard let value = readValue(keys.icons, domain: windowManagerID) else { return false }
         return truthy(value)
     }
 
@@ -64,18 +71,19 @@ enum DesktopController {
 
     /// Hides (`true`) or shows (`false`) the icons. `completion` runs on the main queue once everything is
     /// done; its argument is false if a preference could not be written.
-    static func setHidden(_ hidden: Bool, fast: Bool, completion: @escaping (Bool) -> Void) {
+    static func setHidden(_ hidden: Bool, fast: Bool, alsoWidgets: Bool, completion: @escaping (Bool) -> Void) {
         queue.async {
-            let success = apply(hidden, fast: fast)
+            let success = apply(hidden, fast: fast, alsoWidgets: alsoWidgets)
             DispatchQueue.main.async { completion(success) }
         }
     }
 
-    private static func apply(_ hidden: Bool, fast: Bool) -> Bool {
+    private static func apply(_ hidden: Bool, fast: Bool, alsoWidgets: Bool) -> Bool {
+        let keys = currentKeys()
         let steps = HidingPlan.steps(wantHidden: hidden,
                                      fastMode: fast,
                                      finderHidden: finderHidden(),
-                                     windowManagerHidden: windowManagerHidden())
+                                     windowManagerHidden: windowManagerHidden(using: keys))
         let verb = hidden ? "hide" : "show"
         Log.desktop.info("Plan: \(steps.count) step(s) to \(verb, privacy: .public) the icons")
 
@@ -83,8 +91,7 @@ enum DesktopController {
         for step in steps {
             switch step {
             case .windowManager(let value):
-                let written = writeBool(value, key: "StandardHideDesktopIcons", domain: windowManagerID)
-                if written {
+                if writeBool(value, key: keys.icons, domain: windowManagerID) {
                     Thread.sleep(forTimeInterval: 0.15)   // let the desktop redraw
                 } else {
                     success = false
@@ -92,6 +99,10 @@ enum DesktopController {
             case .finder(let value):
                 if !applyFinder(hidden: value) { success = false }
             }
+        }
+
+        if fastModeAvailable && !applyWidgets(hidden: hidden, enabled: alsoWidgets, keys: keys) {
+            success = false
         }
         return success
     }
@@ -107,6 +118,34 @@ enum DesktopController {
         }
         waitForNewFinder(replacing: before)
         return true
+    }
+
+    /// Hides the widgets together with the icons, and later puts back only what ClearDesk itself hid.
+    private static func applyWidgets(hidden: Bool, enabled: Bool, keys: WindowManagerKeys) -> Bool {
+        var currentlyHidden = false
+        if let value = readValue(keys.widgets, domain: windowManagerID) {
+            currentlyHidden = truthy(value)
+        }
+        let savedKey = Preferences.widgetsKeyHiddenByUs
+        let action = WidgetsPolicy.action(wantHidden: hidden,
+                                          enabled: enabled,
+                                          widgetsCurrentlyHidden: currentlyHidden,
+                                          hiddenByClearDesk: savedKey != nil)
+        switch action {
+        case .leaveAlone:
+            return true
+        case .hide:
+            guard writeBool(true, key: keys.widgets, domain: windowManagerID) else { return false }
+            Preferences.widgetsKeyHiddenByUs = keys.widgets
+            Thread.sleep(forTimeInterval: 0.15)
+            return true
+        case .restore:
+            let key = savedKey ?? keys.widgets
+            guard writeBool(false, key: key, domain: windowManagerID) else { return false }
+            Preferences.widgetsKeyHiddenByUs = nil
+            Thread.sleep(forTimeInterval: 0.15)
+            return true
+        }
     }
 
     private static func writeBool(_ value: Bool, key: String, domain: String) -> Bool {

@@ -154,6 +154,27 @@ check(plan(hide: false, fast: true) == [], "showing an already visible desktop d
 check(plan(hide: false, fast: false, windowManager: true) == [.windowManager(hidden: false)],
       "showing works the same in classic mode")
 
+// MARK: WindowManagerKeys and WidgetsPolicy
+
+check(WindowManagerKeys.forStageManager(false)
+        == WindowManagerKeys(icons: "StandardHideDesktopIcons", widgets: "StandardHideWidgets"),
+      "normal desktop uses the Standard keys")
+check(WindowManagerKeys.forStageManager(true)
+        == WindowManagerKeys(icons: "HideDesktop", widgets: "StageManagerHideWidgets"),
+      "Stage Manager uses its own keys")
+
+func widgets(hide: Bool, enabled: Bool = true, hidden: Bool = false, byUs: Bool = false) -> WidgetsPolicy.Action {
+    return WidgetsPolicy.action(wantHidden: hide, enabled: enabled, widgetsCurrentlyHidden: hidden, hiddenByClearDesk: byUs)
+}
+
+check(widgets(hide: true) == .hide, "visible widgets are hidden together with the icons")
+check(widgets(hide: true, hidden: true) == .leaveAlone, "widgets the user already hid are left alone")
+check(widgets(hide: true, enabled: false) == .leaveAlone, "nothing happens when the widgets option is off")
+check(widgets(hide: false, byUs: true) == .restore, "widgets ClearDesk hid are restored")
+check(widgets(hide: false) == .leaveAlone, "widgets the user hid are never un-hidden")
+check(widgets(hide: false, enabled: false, byUs: true) == .restore,
+      "turning the option off while hidden still restores what ClearDesk hid")
+
 // MARK: Result
 
 print("\(checks - failures)/\(checks) checks passed")

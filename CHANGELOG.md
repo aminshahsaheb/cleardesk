@@ -5,6 +5,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-09
+
+### Added
+- **Stage Manager support.** Fast Mode now also works with Stage Manager on: ClearDesk uses the "In Stage Manager" setting then, and the normal "On Desktop" setting otherwise.
+- **Also Hide Desktop Widgets** (macOS 14+, on by default): desktop widgets are hidden together with the icons. ClearDesk only un-hides widgets it hid itself, so a choice you made in System Settings is never overridden.
+- Installation through Homebrew from a personal tap (see the README).
+
+### Changed
+- Fast Mode is available on every Mac with macOS 14 or newer; it no longer depends on Stage Manager being off.
+
 ## [1.2.0] - 2026-12-08
 
 ### Added

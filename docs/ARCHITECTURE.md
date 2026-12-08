@@ -12,6 +12,7 @@ flowchart TB
         SP[Spring]
         PL[Placement]
         HP[HidingPlan]
+        WK[WindowManagerKeys]
     end
     subgraph App["Sources/App: AppKit"]
         MAIN[main.swift] --> AD[AppDelegate]
@@ -24,11 +25,12 @@ flowchart TB
     BV --> SP
     AD --> PL
     DC --> HP
+    DC --> WK
     UP --> UM
     UM --> SV
 ```
 
-- **Core** imports only Foundation and CoreGraphics. It holds everything that can be reasoned about without a screen: version comparison, update-manifest validation, spring physics, window placement and the choice of how to hide the icons. `bash scripts/test.sh` compiles it with `Tests/main.swift` and runs about 50 checks, on every push in CI.
+- **Core** imports only Foundation and CoreGraphics. It holds everything that can be reasoned about without a screen: version comparison, update-manifest validation, spring physics, window placement and the choice of how to hide the icons and widgets. `bash scripts/test.sh` compiles it with `Tests/main.swift` and runs about 55 checks, on every push in CI.
 - **App** holds everything that touches macOS: the window, drawing, Finder, the network, the keyboard and the user's settings. It is intentionally thin; decisions are made in Core.
 
 | File | Responsibility |
@@ -46,7 +48,12 @@ flowchart TB
 
 There are two methods, and `HidingPlan` (in Core) decides which steps to run from the wanted state, the mode, and what is currently set.
 
-**Fast mode** (macOS 14+, Stage Manager off). The window manager owns the "Show items on desktop" setting, stored as `StandardHideDesktopIcons` in `com.apple.WindowManager`. ClearDesk writes it with `defaults write`, and the desktop reacts immediately. Finder is not touched: no blink, no wait, nothing to interrupt.
+**Fast mode** (macOS 14+). The window manager owns the "Show Items" settings of System Settings > Desktop & Dock. ClearDesk writes them with `defaults write` and the desktop reacts immediately. Finder is not touched: no blink, no wait, nothing to interrupt. macOS keeps one set of keys for the normal desktop and one for Stage Manager, and `WindowManagerKeys` picks the set that matches the current state (`GloballyEnabled` says whether Stage Manager is on):
+
+| | Stage Manager off | Stage Manager on |
+| --- | --- | --- |
+| Icons (`true` hides) | `StandardHideDesktopIcons` | `HideDesktop` |
+| Widgets (`true` hides) | `StandardHideWidgets` | `StageManagerHideWidgets` |
 
 **Classic mode.** Finder reads `CreateDesktop` only when it starts, so ClearDesk:
 
@@ -54,7 +61,9 @@ There are two methods, and `HidingPlan` (in Core) decides which steps to run fro
 2. runs `killall Finder`,
 3. waits until a Finder with a new process id is running (up to 8 seconds), then a moment more for the desktop to draw.
 
-Fast mode is used when the user wants it (menu, on by default) and `fastModeAvailable` is true: macOS 14 or newer, and Stage Manager off (Stage Manager has its own setting that this method does not control). Otherwise classic mode runs.
+Fast mode is used when the user wants it (menu, on by default) and the Mac runs macOS 14 or newer. Otherwise classic mode runs.
+
+**Widgets.** With "Also Hide Desktop Widgets" on, hiding also sets the widgets key. `WidgetsPolicy` makes sure ClearDesk never overrides the user: widgets that were already hidden are left alone, and on showing only the key ClearDesk itself switched is put back. That key is the only thing ClearDesk remembers (in its own preferences); everything else is read from the system.
 
 ```mermaid
 sequenceDiagram
@@ -82,7 +91,7 @@ sequenceDiagram
 
 Work happens on a private serial queue, so two toggles can never overlap, and the button shows the state the system really has rather than the one that was requested.
 
-**State is never stored by ClearDesk.** The two preferences are the truth: the icons are hidden if either says so. That is why the state survives quitting, crashes and restarts, why a change made in System Settings or Terminal is picked up (the button re-reads it when you hover it, open the menu, or wake the Mac), and why **showing** always undoes whichever method hid the icons, even one used by an older version.
+**ClearDesk does not store whether the icons are hidden.** The system preferences are the truth: the icons are hidden if either says so. That is why the state survives quitting, crashes and restarts, why a change made in System Settings or Terminal is picked up (the button re-reads it when you hover it, open the menu, or wake the Mac), and why **showing** always undoes whichever method hid the icons, even one used by an older version.
 
 ### Why not cover the desktop with a window instead?
 
@@ -91,8 +100,8 @@ An overlay showing the wallpaper cannot match the wallpaper exactly: dynamic and
 ### Known costs
 
 - Classic mode: Finder blinks for about a second, Finder windows reappear after the restart, and a file copy running in Finder at that moment is interrupted. ClearDesk cannot detect that.
-- Fast mode relies on a system preference that Apple could change in a future macOS. If it ever stops working, **Fast Mode** can be switched off in the menu to fall back to classic mode.
-- If ClearDesk crashes while the icons are hidden, they stay hidden until it starts again, or until you restore them yourself: `defaults write com.apple.WindowManager StandardHideDesktopIcons -bool false` and `defaults write com.apple.finder CreateDesktop -bool true; killall Finder`. Quitting from the menu always restores them first.
+- Fast mode relies on system preferences that Apple could change in a future macOS. If it ever stops working, **Fast Mode** can be switched off in the menu to fall back to classic mode.
+- If ClearDesk crashes while the icons are hidden, they stay hidden until it starts again, or until you restore them yourself: `defaults write com.apple.WindowManager StandardHideDesktopIcons -bool false` (or `HideDesktop` with Stage Manager on) and `defaults write com.apple.finder CreateDesktop -bool true; killall Finder`. Quitting from the menu always restores them first.
 
 ## Updates
 
@@ -177,6 +186,5 @@ flowchart LR
 
 ## Ideas for later
 
-- Support for Stage Manager's own setting (`HideDesktop`), so Fast Mode works with Stage Manager on.
+- Auto-updating the Homebrew cask from the release workflow.
 - Notarization, if a developer account becomes available.
-- A Homebrew cask.

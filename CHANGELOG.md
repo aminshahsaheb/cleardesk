@@ -5,6 +5,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-10
+
+### Fixed
+- **The button could freeze after "Check for Updates".** The result dialog could open behind other windows, and a modal dialog blocks the button, so it looked stuck. Dialogs now open in front, centered, and are always visible.
+- **No feedback while checking for updates.** A slow network meant up to 20 silent seconds. The working light now orbits the button while it checks, and the menu says "Checking for Updates…".
+- **The main thread no longer waits on the system.** Reading the desktop settings, asking about Launch at Login and running tools all happen in the background, so hovering the button or opening its menu can never make it stutter. The desktop state is re-read at most every 2 seconds.
+- **No more stuck "busy" button.** Every `defaults` and `killall` call has a time limit, and a watchdog unlocks the button if a change ever fails to report back. Quitting can no longer hang either.
+- The update helper now stops an old copy that refuses to quit, so a stuck copy cannot block the new one from starting.
+- Downloads are limited to 2 minutes; unpacking and signature checks have time limits.
+
+### Changed
+- **"Also Hide Desktop Widgets" is now off by default.** Changing the widget setting can make macOS rearrange widgets, so it is your choice. Widgets that ClearDesk hid under 1.3.0 are still restored when you show the desktop.
+
+### Added
+- **Copy Diagnostics** in the menu copies a short report (versions, settings and the state of the system preferences) to the clipboard, to paste into a bug report.
+
 ## [1.3.0] - 2026-12-09
 
 ### Added

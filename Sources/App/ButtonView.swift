@@ -145,7 +145,8 @@ final class ButtonView: NSView {
     }
 
     private func updateHover(_ event: NSEvent) {
-        hovering = orbContains(convert(event.locationInWindow, from: nil))
+        let inside = orbContains(convert(event.locationInWindow, from: nil))
+        if inside != hovering { hovering = inside }
     }
 
     override func updateTrackingAreas() {
@@ -160,7 +161,9 @@ final class ButtonView: NSView {
 
     override func mouseEntered(with event: NSEvent) { updateHover(event) }
     override func mouseMoved(with event: NSEvent) { updateHover(event) }
-    override func mouseExited(with event: NSEvent) { hovering = false }
+    override func mouseExited(with event: NSEvent) {
+        if hovering { hovering = false }
+    }
 
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)

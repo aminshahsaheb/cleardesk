@@ -11,24 +11,73 @@ import AppKit
 ///
 /// The preferences themselves are the source of truth. The only thing ClearDesk remembers is which widgets
 /// key it switched, so that showing can put back exactly that and never override the user's own choice.
+///
+/// **The main thread never waits on this type.** Everything that reads or writes system preferences or
+/// starts a tool runs on a background queue and reports back on the main queue.
 enum DesktopController {
 
     private static let finderID = "com.apple.finder"
     private static let windowManagerID = "com.apple.WindowManager"
-    private static let queue = DispatchQueue(label: "io.github.aminshahsaheb.cleardesk.desktop",
-                                             qos: .userInitiated)
 
-    // MARK: Reading (cheap, in-process, safe on the main thread)
+    /// Changes run one at a time.
+    private static let writeQueue = DispatchQueue(label: "io.github.aminshahsaheb.cleardesk.desktop.write",
+                                                  qos: .userInitiated)
+    /// Reads never wait behind a change that is in progress.
+    private static let readQueue = DispatchQueue(label: "io.github.aminshahsaheb.cleardesk.desktop.read",
+                                                 qos: .userInitiated)
 
-    /// True when the icons are hidden by either method.
-    static func isHidden() -> Bool {
-        return finderHidden() || windowManagerHidden(using: currentKeys())
-    }
-
-    /// The instant method and the widgets option need macOS 14 or newer.
+    /// The instant method and the widgets option need macOS 14 or newer. Cheap; safe on any thread.
     static var fastModeAvailable: Bool {
         let version = OperatingSystemVersion(majorVersion: 14, minorVersion: 0, patchVersion: 0)
         return ProcessInfo.processInfo.isOperatingSystemAtLeast(version)
+    }
+
+    // MARK: Reading (asynchronous)
+
+    /// Reads whether the icons are hidden. `completion` runs on the main queue.
+    static func readState(completion: @escaping (Bool) -> Void) {
+        readQueue.async {
+            let hidden = isHiddenBlocking()
+            DispatchQueue.main.async { completion(hidden) }
+        }
+    }
+
+    /// Facts about the desktop settings, for the "Copy Diagnostics" menu item. `completion` runs on the main queue.
+    static func diagnosticLines(completion: @escaping ([String]) -> Void) {
+        readQueue.async {
+            let keys = currentKeys()
+            var lines: [String] = []
+            lines.append("Stage Manager on: \(stageManagerEnabled())")
+            lines.append("Finder CreateDesktop: \(describe(readValue("CreateDesktop", domain: finderID)))")
+            for key in ["StandardHideDesktopIcons", "HideDesktop", "StandardHideWidgets", "StageManagerHideWidgets"] {
+                lines.append("WindowManager \(key): \(describe(readValue(key, domain: windowManagerID)))")
+            }
+            lines.append("Keys in use: icons=\(keys.icons), widgets=\(keys.widgets)")
+            lines.append("Icons hidden (effective): \(isHiddenBlocking())")
+            DispatchQueue.main.async { completion(lines) }
+        }
+    }
+
+    // MARK: Changing (asynchronous)
+
+    /// Hides (`true`) or shows (`false`) the icons. `completion` runs on the main queue once everything is
+    /// done. `success` is false if a preference could not be written; `hiddenNow` is the state the system
+    /// really has afterwards.
+    static func setHidden(_ hidden: Bool,
+                          fast: Bool,
+                          alsoWidgets: Bool,
+                          completion: @escaping (_ success: Bool, _ hiddenNow: Bool) -> Void) {
+        writeQueue.async {
+            let success = apply(hidden, fast: fast, alsoWidgets: alsoWidgets)
+            let hiddenNow = isHiddenBlocking()
+            DispatchQueue.main.async { completion(success, hiddenNow) }
+        }
+    }
+
+    // MARK: Blocking helpers (background queues only)
+
+    private static func isHiddenBlocking() -> Bool {
+        return finderHidden() || windowManagerHidden(using: currentKeys())
     }
 
     private static func stageManagerEnabled() -> Bool {
@@ -67,15 +116,12 @@ enum DesktopController {
         return false
     }
 
-    // MARK: Changing
-
-    /// Hides (`true`) or shows (`false`) the icons. `completion` runs on the main queue once everything is
-    /// done; its argument is false if a preference could not be written.
-    static func setHidden(_ hidden: Bool, fast: Bool, alsoWidgets: Bool, completion: @escaping (Bool) -> Void) {
-        queue.async {
-            let success = apply(hidden, fast: fast, alsoWidgets: alsoWidgets)
-            DispatchQueue.main.async { completion(success) }
+    private static func describe(_ value: Any?) -> String {
+        guard let value = value else { return "not set" }
+        if let number = value as? NSNumber {
+            return number.boolValue ? "true" : "false"
         }
+        return "\(value)"
     }
 
     private static func apply(_ hidden: Bool, fast: Bool, alsoWidgets: Bool) -> Bool {
@@ -112,7 +158,7 @@ enum DesktopController {
         guard writeBool(!hidden, key: "CreateDesktop", domain: finderID) else { return false }
 
         let before = finderPIDs()
-        let killStatus = run("/usr/bin/killall", ["Finder"])
+        let killStatus = Shell.run("/usr/bin/killall", ["Finder"])
         if killStatus != 0 {
             Log.desktop.notice("killall Finder exited with status \(killStatus)")
         }
@@ -149,7 +195,7 @@ enum DesktopController {
     }
 
     private static func writeBool(_ value: Bool, key: String, domain: String) -> Bool {
-        let status = run("/usr/bin/defaults", ["write", domain, key, "-bool", value ? "true" : "false"])
+        let status = Shell.run("/usr/bin/defaults", ["write", domain, key, "-bool", value ? "true" : "false"])
         if status != 0 {
             Log.desktop.error("defaults write \(domain, privacy: .public) \(key, privacy: .public) failed with status \(status)")
         }
@@ -171,22 +217,5 @@ enum DesktopController {
     private static func finderPIDs() -> Set<pid_t> {
         let apps = NSRunningApplication.runningApplications(withBundleIdentifier: finderID)
         return Set(apps.map { $0.processIdentifier })
-    }
-
-    @discardableResult
-    private static func run(_ path: String, _ arguments: [String]) -> Int32 {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: path)
-        process.arguments = arguments
-        process.standardOutput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
-        do {
-            try process.run()
-        } catch {
-            Log.desktop.error("Could not start \(path, privacy: .public): \(error.localizedDescription, privacy: .public)")
-            return -1
-        }
-        process.waitUntilExit()
-        return process.terminationStatus
     }
 }

@@ -39,6 +39,14 @@ for i in $(seq 1 100); do
   sleep 0.2
 done
 
+# If the old copy is still alive (for example stuck), stop it, so the new one can start.
+if kill -0 "$PID" 2>/dev/null; then
+  echo "the old app did not quit; stopping it"
+  kill "$PID" 2>/dev/null
+  sleep 1
+  kill -9 "$PID" 2>/dev/null
+fi
+
 rm -rf "$DEST.old"
 if mv "$DEST" "$DEST.old"; then
   if mv "$NEW" "$DEST"; then
@@ -76,6 +84,7 @@ final class Updater {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         configuration.timeoutIntervalForRequest = 20
+        configuration.timeoutIntervalForResource = 120
         session = URLSession(configuration: configuration)
     }
 
@@ -211,14 +220,14 @@ final class Updater {
                 }
 
                 // 2. Unpack and make sure it is really ClearDesk with an intact signature.
-                guard Updater.run("/usr/bin/ditto", ["-x", "-k", zip.path, extracted.path]) == 0 else {
+                guard Shell.run("/usr/bin/ditto", ["-x", "-k", zip.path, extracted.path], timeout: 60) == 0 else {
                     throw UpdateFailure(message: "Couldn't unpack the update.")
                 }
                 let newApp = extracted.appendingPathComponent("\(Updater.appName).app")
                 guard let bundle = Bundle(url: newApp), bundle.bundleIdentifier == myID else {
                     throw UpdateFailure(message: "The downloaded app doesn't look right.")
                 }
-                guard Updater.run("/usr/bin/codesign", ["--verify", "--deep", "--strict", newApp.path]) == 0 else {
+                guard Shell.run("/usr/bin/codesign", ["--verify", "--deep", "--strict", newApp.path], timeout: 30) == 0 else {
                     throw UpdateFailure(message: "The downloaded app failed its signature check.")
                 }
 
@@ -244,21 +253,5 @@ final class Updater {
                 finish(error.localizedDescription)
             }
         }.resume()
-    }
-
-    @discardableResult
-    private static func run(_ path: String, _ arguments: [String]) -> Int32 {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: path)
-        process.arguments = arguments
-        process.standardOutput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
-        do {
-            try process.run()
-        } catch {
-            return -1
-        }
-        process.waitUntilExit()
-        return process.terminationStatus
     }
 }

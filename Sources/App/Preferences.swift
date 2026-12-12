@@ -33,9 +33,10 @@ enum Preferences {
         set { defaults.set(newValue, forKey: Key.fastMode) }
     }
 
-    /// Also hide the desktop widgets (macOS 14+) together with the icons (on by default).
+    /// Also hide the desktop widgets (macOS 14+) together with the icons (off by default: changing the
+    /// widget setting can make macOS rearrange them, so this is the user's choice).
     static var hideWidgets: Bool {
-        get { return bool(Key.hideWidgets, default: true) }
+        get { return bool(Key.hideWidgets, default: false) }
         set { defaults.set(newValue, forKey: Key.hideWidgets) }
     }
 

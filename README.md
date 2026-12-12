@@ -14,7 +14,7 @@
 
 - **One click, or one shortcut.** Hide or show the whole desktop with the button or with <kbd>⌃</kbd><kbd>⌥</kbd><kbd>⌘</kbd><kbd>D</kbd>.
 - **Instant.** On macOS 14 and newer the icons vanish immediately, with no Finder restart, with or without Stage Manager.
-- **Widgets too.** Desktop widgets are hidden along with the icons, and come back exactly as you had them.
+- **Widgets too, if you like.** Turn on *Also Hide Desktop Widgets* and they are hidden with the icons and come back as you had them.
 - **Liquid glass.** A translucent, tinted orb with a bright rim and a springy, jelly-like feel.
 - **Always within reach.** It floats above every window and every Space, clings to the screen edge, and you can drag it anywhere.
 - **Stays out of your recordings.** The button asks macOS to leave it out of screenshots and screen sharing.
@@ -84,10 +84,10 @@ The right-click menu has:
 - **Update Automatically** to turn automatic updates on or off
 - **Launch at Login** to start ClearDesk with your Mac
 - **Fast Mode (no Finder restart)** to choose the instant method (macOS 14+)
-- **Also Hide Desktop Widgets** to hide widgets together with the icons
+- **Also Hide Desktop Widgets** to hide widgets together with the icons (off by default)
 - **Keyboard Shortcut ⌃⌥⌘D** to turn the shortcut on or off
 - **Hide from Screen Recordings** to keep the button out of captures
-- **Reset Button Position**, **ClearDesk on GitHub** and **Quit ClearDesk**
+- **Reset Button Position**, **Copy Diagnostics**, **ClearDesk on GitHub** and **Quit ClearDesk**
 
 Quitting from the menu always brings your desktop icons back first.
 
@@ -125,7 +125,7 @@ defaults write com.apple.finder CreateDesktop -bool true; killall Finder
 
 **macOS asks whether ClearDesk may modify apps.** This can happen during an automatic update on recent macOS versions. Allow it, or re-run the install command to update.
 
-**Something else is wrong.** Watch the live log while you reproduce it:
+**Something else is wrong.** Choose **Copy Diagnostics** in the menu and paste the result into an issue. To watch the live log while you reproduce it:
 
 ```bash
 log stream --predicate 'subsystem == "io.github.aminshahsaheb.cleardesk"' --level debug

@@ -54,6 +54,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hotKey.unregister()
     }
 
+    // MARK: Links (cleardesk://hide, cleardesk://show, cleardesk://toggle)
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls {
+            guard let command = URLCommand.parse(url) else {
+                Log.app.notice("Ignored a link that ClearDesk does not understand")
+                continue
+            }
+            perform(command)
+            return   // one command per request is enough
+        }
+    }
+
+    /// Carries out a command from a link. "hide" and "show" first look at the real state, so repeating
+    /// them is harmless, which is what automation needs.
+    private func perform(_ command: URLCommand) {
+        guard !busy, !quitting, buttonView != nil else {
+            Log.app.notice("Ignored a link because ClearDesk is busy")
+            return
+        }
+        switch command {
+        case .toggle:
+            toggleDesktop()
+        case .hide, .show:
+            let wantHidden = (command == .hide)
+            DesktopController.readState { [weak self] actual in
+                guard let self = self, !self.busy, !self.quitting else { return }
+                if self.buttonView.desktopHidden != actual {
+                    self.buttonView.setDesktopHidden(actual, animated: false)
+                }
+                if actual != wantHidden {
+                    self.toggleDesktop()
+                }
+            }
+        }
+    }
+
     // MARK: Window
 
     private func buildWindow() {

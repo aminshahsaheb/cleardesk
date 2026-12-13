@@ -19,6 +19,10 @@ What it does not protect against: someone who gains write access to this GitHub 
 
 ClearDesk is signed ad hoc and is not notarized by Apple, which needs a paid developer account.
 
+## Links
+
+ClearDesk answers `cleardesk://hide`, `cleardesk://show` and `cleardesk://toggle`. Any app or web page can open such a link, so any of them can make the desktop icons disappear or come back. That is all they can do: the links take no other input, return nothing, and cannot reach files or settings. If that is not acceptable for you, do not install ClearDesk, or block the `cleardesk` scheme in your browser's settings.
+
 ## What ClearDesk touches on your Mac
 
 - It sets "Show items on desktop" preferences of the window manager (`com.apple.WindowManager`: `StandardHideDesktopIcons` and `StandardHideWidgets`, or `HideDesktop` and `StageManagerHideWidgets` while Stage Manager is on) to hide or show desktop icons and widgets instantly. In classic mode it sets Finder's `CreateDesktop` preference instead and restarts Finder.

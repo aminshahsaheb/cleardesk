@@ -175,6 +175,25 @@ check(widgets(hide: false) == .leaveAlone, "widgets the user hid are never un-hi
 check(widgets(hide: false, enabled: false, byUs: true) == .restore,
       "turning the option off while hidden still restores what ClearDesk hid")
 
+// MARK: URLCommand
+
+func command(_ text: String) -> URLCommand? {
+    guard let url = URL(string: text) else { return nil }
+    return URLCommand.parse(url)
+}
+
+check(command("cleardesk://hide") == .hide, "cleardesk://hide hides")
+check(command("cleardesk://show") == .show, "cleardesk://show shows")
+check(command("cleardesk://toggle") == .toggle, "cleardesk://toggle toggles")
+check(command("CLEARDESK://Hide") == .hide, "scheme and command are not case sensitive")
+check(command("cleardesk://hide/") == .hide, "a trailing slash is fine")
+check(command("cleardesk://dance") == nil, "unknown commands are ignored")
+check(command("cleardesk://hide/everything") == nil, "extra path parts are rejected")
+check(command("cleardesk://hide?now=1") == nil, "queries are rejected")
+check(command("cleardesk://hide#x") == nil, "fragments are rejected")
+check(command("https://hide") == nil, "other schemes are rejected")
+check(command("cleardesk:hide") == nil, "a link without a host is rejected")
+
 // MARK: Result
 
 print("\(checks - failures)/\(checks) checks passed")

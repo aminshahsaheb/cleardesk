@@ -13,6 +13,7 @@ flowchart TB
         PL[Placement]
         HP[HidingPlan]
         WK[WindowManagerKeys]
+        UC[URLCommand]
     end
     subgraph App["Sources/App: AppKit"]
         MAIN[main.swift] --> AD[AppDelegate]
@@ -24,6 +25,7 @@ flowchart TB
     end
     BV --> SP
     AD --> PL
+    AD --> UC
     DC --> HP
     DC --> WK
     UP --> UM
@@ -115,6 +117,12 @@ The button must never freeze, so a few rules are enforced:
 - **Refreshing is throttled.** Touching the button re-reads the real desktop state at most every 2 seconds, in the background.
 - **Dialogs cannot hide.** ClearDesk has no Dock icon and is often not the active app, and a modal dialog blocks the button. So dialogs are laid out, centered and put in a floating key window before they run. Checking for updates shows the working light while it waits.
 - **Copy Diagnostics** (menu) puts the versions, the settings and the relevant system preferences on the clipboard, so a problem can be understood without guessing.
+
+## Automation
+
+`URLCommand` (Core) parses `cleardesk://hide|show|toggle`; `AppDelegate.application(_:open:)` carries the command out. `hide` and `show` read the real state first and only toggle when it differs, so repeating them is harmless. Anything else (other schemes, unknown words, paths, queries) is ignored. The scheme is registered in `Info.plist` (`CFBundleURLTypes`).
+
+Why links and not App Intents: App Intents reach Shortcuts through metadata that Xcode generates at build time, and ClearDesk is built with plain `swiftc`, so the actions would never show up. Shortcuts' "Open URLs" action works with a link and needs nothing extra. If the project ever moves to an Xcode project, App Intents can be revisited.
 
 ## Updates
 

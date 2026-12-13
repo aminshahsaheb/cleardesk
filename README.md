@@ -91,6 +91,22 @@ The right-click menu has:
 
 Quitting from the menu always brings your desktop icons back first.
 
+## Automation
+
+ClearDesk understands three links, so other tools can drive it:
+
+| Link | What it does |
+| --- | --- |
+| `cleardesk://hide` | Hides the desktop icons; does nothing if they are already hidden |
+| `cleardesk://show` | Shows them; does nothing if they are already visible |
+| `cleardesk://toggle` | Switches to the other state |
+
+From Terminal: `open "cleardesk://hide"`.
+
+In the **Shortcuts** app, add the **Open URLs** action with one of the links. For example, a shortcut that first runs `cleardesk://hide` and then opens your presentation app gives you a one-tap "get ready to present".
+
+Raycast, Alfred and Keyboard Maestro can open the same links. The links carry no data in or out: only these three words work, and ClearDesk never replies.
+
 ## How automatic updates work
 
 1. About 10 seconds after launch, and then every 6 hours, ClearDesk reads `latest.json` from the newest release of this repository.
@@ -159,6 +175,7 @@ Sources/Core/         Pure logic, unit-tested (Foundation only)
   Placement.swift         keeping the orb on screen, edge snapping
   HidingPlan.swift        which steps hide or show the icons
   WindowManagerKeys.swift preference keys per Stage Manager state, widgets policy
+  URLCommand.swift        cleardesk:// links for automation
 Sources/App/          The macOS app (AppKit)
   main.swift              entry point
   AppDelegate.swift       window, menu, toggle and update flow

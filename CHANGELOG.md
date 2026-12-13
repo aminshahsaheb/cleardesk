@@ -5,6 +5,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-14
+
+### Added
+- **Links for automation:** `cleardesk://hide`, `cleardesk://show` and `cleardesk://toggle`. Use them from Shortcuts (the "Open URLs" action), Terminal (`open "cleardesk://hide"`), Raycast, Alfred, Keyboard Maestro and similar tools. `hide` and `show` check the real state first, so running them twice is harmless. Nothing else can be sent through a link, and ClearDesk never answers.
+
 ## [1.4.0] - 2026-12-13
 
 ### Fixed

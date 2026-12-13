@@ -18,6 +18,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let hotKey = GlobalHotKey()
 
     private var busy = false                 // a change to the desktop is in progress
+    private var quitting = false             // the user chose Quit; finish what is running, restore, then exit
     private var operationID = 0              // identifies the current change, for the watchdog
     private var updating = false             // an update check or install is in progress
     private var userIsChecking = false       // ...and the user asked for it, so show the working light
@@ -58,7 +59,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func buildWindow() {
         let side = ButtonView.side
         let size = NSSize(width: side, height: side)
-        let origin = savedOrigin(for: size) ?? defaultOrigin(for: size)
+        let origin = initialOrigin(for: size)
 
         window = NSWindow(contentRect: NSRect(origin: origin, size: size),
                           styleMask: [.borderless],
@@ -104,10 +105,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                        y: area.minY + AppDelegate.edgeMargin - inset)
     }
 
-    private func savedOrigin(for size: NSSize) -> NSPoint? {
-        guard let point = Preferences.windowOrigin else { return nil }
-        let frame = NSRect(origin: point, size: size)
-        return screenAreas.contains(where: { $0.intersects(frame) }) ? point : nil
+    /// The saved position (or the default corner), pulled fully onto a screen that exists right now.
+    /// The saved value itself is left alone, so the button returns to its place when a display comes back.
+    private func initialOrigin(for size: NSSize) -> NSPoint {
+        let candidate = Preferences.windowOrigin ?? defaultOrigin(for: size)
+        let areas = screenAreas
+        guard !areas.isEmpty else { return candidate }
+        let clamped = Placement.clamped(frame: NSRect(origin: candidate, size: size),
+                                        inset: ButtonView.orbInset,
+                                        areas: areas,
+                                        margin: AppDelegate.edgeMargin)
+        return NSPoint(x: clamped.x, y: clamped.y)
     }
 
     private func move(to origin: NSPoint, animated: Bool, completion: (() -> Void)? = nil) {
@@ -164,6 +172,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Log.app.error("The desktop change did not finish in time; unlocking the button")
             self.busy = false
             self.updateBusyIndicator()
+            self.continueQuitIfNeeded()
         }
         return id
     }
@@ -203,7 +212,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func toggleDesktop() {
-        guard !busy else { return }
+        guard !busy, !quitting else { return }
         let id = beginBusy()
         let target = !buttonView.desktopHidden
 
@@ -212,6 +221,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if !success { Log.app.error("Changing the desktop icons failed") }
             self.buttonView.setDesktopHidden(hiddenNow, animated: true)
             self.endBusy(id)
+            self.continueQuitIfNeeded()
         }
     }
 
@@ -279,7 +289,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             menu.addItem(unavailable)
         }
         menu.addItem(checkable("Keyboard Shortcut ⌃⌥⌘D", #selector(toggleShortcut), Preferences.globalShortcut))
-        menu.addItem(checkable("Hide from Screen Recordings", #selector(toggleCaptureVisibility),
+        menu.addItem(checkable("Try to Hide from Screen Capture", #selector(toggleCaptureVisibility),
                                Preferences.hideFromCapture))
         menu.addItem(menuItem("Reset Button Position", #selector(resetPosition)))
         menu.addItem(NSMenuItem.separator())
@@ -372,21 +382,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             report.append(contentsOf: lines)
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(report.joined(separator: "\n"), forType: .string)
-            _ = NSSound(named: NSSound.Name("Glass"))?.play()
         }
     }
 
     /// Quitting brings the desktop icons back first, so they never stay hidden without the button.
+    /// If a change is still running, it is allowed to finish first, so the restore sees the real state.
     @objc private func quitApp() {
-        guard buttonView.desktopHidden, !busy else {
+        guard !quitting else { return }
+        quitting = true
+        // Whatever happens, do not get stuck on the way out.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2 * AppDelegate.operationTimeout) {
+            NSApp.terminate(nil)
+        }
+        continueQuitIfNeeded()
+    }
+
+    /// Called whenever a change ends: carries on with a pending Quit.
+    private func continueQuitIfNeeded() {
+        guard quitting, !busy else { return }
+        guard buttonView.desktopHidden else {
             NSApp.terminate(nil)
             return
         }
         _ = beginBusy()
-        // Whatever happens, do not get stuck on the way out.
-        DispatchQueue.main.asyncAfter(deadline: .now() + AppDelegate.operationTimeout) {
-            NSApp.terminate(nil)
-        }
         DesktopController.setHidden(false, fast: false, alsoWidgets: false) { _, _ in
             NSApp.terminate(nil)
         }

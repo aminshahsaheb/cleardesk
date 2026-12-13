@@ -5,6 +5,24 @@ The format follows [Keep a Changelog](https://keepachangelog.com/), and versions
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-13
+
+### Fixed
+- **Quit while a change is running** could close ClearDesk without restoring the icons, if that change then finished in the background. Quit now waits for the running change, restores the icons if needed, and only then exits.
+- **Classic mode now checks that Finder really came back.** If it does not, ClearDesk starts Finder itself, and if the restart did not happen at all it reports the change as failed instead of pretending it worked.
+- The start position is pulled fully onto a display that exists, instead of only needing to touch one. The saved position is kept, so the button returns to its place when a display comes back.
+
+### Changed
+- **Updates are now transactional.** The old copy is kept until the new one has started and stayed up for a few seconds. If it does not, the old copy is put back and started, so a faulty release cannot leave an installed app dead.
+- The unpacked app's version must match the version announced in `latest.json`.
+- "Hide from Screen Recordings" is now called **Try to Hide from Screen Capture**, and the README no longer promises it. It is best effort: recent macOS versions and some capture tools ignore it.
+
+### Removed
+- The sound that played when copying diagnostics.
+
+### Added
+- Tests for the update helper script (`Tests/update_helper_test.py`), run by `scripts/test.sh` and in CI.
+
 ## [1.3.1] - 2026-12-10
 
 ### Fixed

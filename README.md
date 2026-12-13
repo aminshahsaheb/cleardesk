@@ -17,7 +17,7 @@
 - **Widgets too, if you like.** Turn on *Also Hide Desktop Widgets* and they are hidden with the icons and come back as you had them.
 - **Liquid glass.** A translucent, tinted orb with a bright rim and a springy, jelly-like feel.
 - **Always within reach.** It floats above every window and every Space, clings to the screen edge, and you can drag it anywhere.
-- **Stays out of your recordings.** The button asks macOS to leave it out of screenshots and screen sharing.
+- **Tries to stay out of recordings.** The button asks macOS to leave it out of screenshots and screen sharing. macOS does not guarantee that, so test it with your recording tool.
 - **Updates itself.** Installed copies pick up new releases automatically, verified by checksum.
 - **Small and private.** No account, no tracking, no network use except checking GitHub for updates.
 
@@ -86,7 +86,7 @@ The right-click menu has:
 - **Fast Mode (no Finder restart)** to choose the instant method (macOS 14+)
 - **Also Hide Desktop Widgets** to hide widgets together with the icons (off by default)
 - **Keyboard Shortcut ⌃⌥⌘D** to turn the shortcut on or off
-- **Hide from Screen Recordings** to keep the button out of captures
+- **Try to Hide from Screen Capture** to ask macOS to keep the button out of captures (best effort)
 - **Reset Button Position**, **Copy Diagnostics**, **ClearDesk on GitHub** and **Quit ClearDesk**
 
 Quitting from the menu always brings your desktop icons back first.
@@ -119,7 +119,7 @@ defaults write com.apple.finder CreateDesktop -bool true; killall Finder
 
 **I click and nothing happens.** Open the menu and turn **Fast Mode** off to use the classic method, then tell us your macOS version in an issue.
 
-**The button still shows up in my recording.** *Hide from Screen Recordings* asks macOS to exclude it, but macOS and some capture tools decide whether to honor that. Move the button off the recorded area, or hide it behind a window.
+**The button still shows up in my recording.** *Try to Hide from Screen Capture* only asks macOS to exclude the button, and recent macOS versions and some capture tools ignore the request. Treat it as a bonus, not a promise: move the button off the recorded area, or use the keyboard shortcut and keep the button out of view.
 
 **The keyboard shortcut does nothing.** Another app may already use ⌃⌥⌘D. Quit that app, or turn the shortcut off in the menu.
 

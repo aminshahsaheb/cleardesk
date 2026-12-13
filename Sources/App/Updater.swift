@@ -12,8 +12,9 @@ private struct UpdateFailure: LocalizedError {
     var errorDescription: String? { return message }
 }
 
-/// Swaps the app bundle after the running copy has quit, then relaunches it. Everything it does is
-/// written to ~/Library/Logs/ClearDesk/update.log.
+/// Swaps the app bundle after the running copy has quit, then relaunches it. The old copy is kept until the
+/// new one has started and stayed up for a few seconds; if it does not, the old copy is put back. Everything
+/// it does is written to ~/Library/Logs/ClearDesk/update.log.
 private let updateHelperScript = """
 #!/bin/bash
 # Arguments: <pid of running app> <new app> <installed app> <work dir>
@@ -33,6 +34,15 @@ case "$DEST" in
 esac
 [ -d "$NEW" ] || { echo "the new app is missing"; exit 1; }
 
+NAME="$(basename "$DEST" .app)"
+
+finish() {
+  xattr -cr "$DEST" 2>/dev/null
+  open "$DEST"
+  [ -n "$WORK" ] && rm -rf "$WORK"
+  exit 0
+}
+
 # Wait (up to ~20 s) for the running copy to quit.
 for i in $(seq 1 100); do
   kill -0 "$PID" 2>/dev/null || break
@@ -48,22 +58,43 @@ if kill -0 "$PID" 2>/dev/null; then
 fi
 
 rm -rf "$DEST.old"
-if mv "$DEST" "$DEST.old"; then
-  if mv "$NEW" "$DEST"; then
-    rm -rf "$DEST.old"
-    echo "updated"
-  else
-    echo "swap failed, restoring the old app"
-    mv "$DEST.old" "$DEST"
-  fi
-else
+if ! mv "$DEST" "$DEST.old"; then
   echo "could not move the old app out of the way"
+  finish
+fi
+if ! mv "$NEW" "$DEST"; then
+  echo "swap failed, restoring the old app"
+  mv "$DEST.old" "$DEST"
+  finish
 fi
 
 xattr -cr "$DEST" 2>/dev/null
 open "$DEST"
-[ -n "$WORK" ] && rm -rf "$WORK"
-exit 0
+
+# Keep the old copy until the new one has started and stayed up.
+STARTED=0
+for i in $(seq 1 40); do
+  if pgrep -x "$NAME" >/dev/null 2>&1; then
+    STARTED=1
+    break
+  fi
+  sleep 0.5
+done
+if [ "$STARTED" = 1 ]; then
+  sleep 6
+  if pgrep -x "$NAME" >/dev/null 2>&1; then
+    echo "the new version is running; removing the backup"
+    rm -rf "$DEST.old"
+    [ -n "$WORK" ] && rm -rf "$WORK"
+    exit 0
+  fi
+fi
+
+echo "the new version did not start or did not stay up; rolling back"
+pkill -x "$NAME" 2>/dev/null
+rm -rf "$DEST"
+mv "$DEST.old" "$DEST"
+finish
 """
 
 /// Looks for a newer release on GitHub and installs it in place.
@@ -226,6 +257,11 @@ final class Updater {
                 let newApp = extracted.appendingPathComponent("\(Updater.appName).app")
                 guard let bundle = Bundle(url: newApp), bundle.bundleIdentifier == myID else {
                     throw UpdateFailure(message: "The downloaded app doesn't look right.")
+                }
+                let unpackedVersion = (bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
+                    .flatMap { SemanticVersion($0) }
+                guard let unpacked = unpackedVersion, unpacked == manifest.parsedVersion else {
+                    throw UpdateFailure(message: "The downloaded app is not the version the update announced.")
                 }
                 guard Shell.run("/usr/bin/codesign", ["--verify", "--deep", "--strict", newApp.path], timeout: 30) == 0 else {
                     throw UpdateFailure(message: "The downloaded app failed its signature check.")

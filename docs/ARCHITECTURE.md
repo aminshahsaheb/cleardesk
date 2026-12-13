@@ -100,7 +100,7 @@ An overlay showing the wallpaper cannot match the wallpaper exactly: dynamic and
 
 ### Known costs
 
-- Classic mode: Finder blinks for about a second, Finder windows reappear after the restart, and a file copy running in Finder at that moment is interrupted. ClearDesk cannot detect that.
+- Classic mode: Finder blinks for about a second, Finder windows reappear after the restart, and a file copy running in Finder at that moment is interrupted. ClearDesk cannot detect that. After the restart it checks that a new Finder is really running, and starts Finder itself if it is not, so the Mac is never left without one.
 - Fast mode relies on system preferences that Apple could change in a future macOS. If it ever stops working, **Fast Mode** can be switched off in the menu to fall back to classic mode.
 - If ClearDesk crashes while the icons are hidden, they stay hidden until it starts again, or until you restore them yourself: `defaults write com.apple.WindowManager StandardHideDesktopIcons -bool false` (or `HideDesktop` with Stage Manager on) and `defaults write com.apple.finder CreateDesktop -bool true; killall Finder`. Quitting from the menu always restores them first.
 
@@ -111,6 +111,7 @@ The button must never freeze, so a few rules are enforced:
 - **The main thread never waits on anything outside the process.** Reading system preferences, asking `SMAppService` about Launch at Login, running `defaults` or `killall`, and the network all happen on background queues and report back on the main queue. Reads and writes use separate queues, so a read never waits behind a change.
 - **Every tool has a time limit** (`Shell.run`): it is stopped if it does not finish.
 - **A watchdog unlocks the button** if a change to the desktop does not report back within 20 seconds, and quitting has the same safety net.
+- **Quit waits for a running change.** Choosing Quit while a change is still in progress lets it finish first, then restores the icons if they ended up hidden, and only then exits (with a hard limit). Otherwise a change that is still running could finish after the app is gone and leave the icons hidden.
 - **Refreshing is throttled.** Touching the button re-reads the real desktop state at most every 2 seconds, in the background.
 - **Dialogs cannot hide.** ClearDesk has no Dock icon and is often not the active app, and a modal dialog blocks the button. So dialogs are laid out, centered and put in a floating key window before they run. Checking for updates shows the working light while it waits.
 - **Copy Diagnostics** (menu) puts the versions, the settings and the relevant system preferences on the clipboard, so a problem can be understood without guessing.
@@ -131,6 +132,7 @@ sequenceDiagram
     A->>A: quit
     H->>H: wait for exit, swap bundle, keep a rollback copy
     H->>A: open the new app
+    H->>H: new app up for a few seconds? delete the backup, otherwise roll back
 ```
 
 Every release publishes three files: `ClearDesk.zip`, `ClearDesk.zip.sha256` (for the installer) and `latest.json`:
@@ -148,7 +150,9 @@ Design notes:
 
 - `releases/latest/download/latest.json` is a CDN redirect, not an API call, so there is no rate limit. (Versions 1.0.x used the API and keep working: they read the release's tag and `ClearDesk.zip`.)
 - The manifest is validated strictly: semantic version, 64 hex characters, `https`, host `github.com`, and a path inside this repository's releases. Anything else is rejected.
-- If the old copy refuses to quit, the helper stops it; if a swap fails, it restores the old app. The updater also remembers the version it last tried and will not retry it automatically for 24 hours, so a broken update can never cause a restart loop.
+- The old copy is kept until the new one has started and stayed up for a few seconds. If it never starts, or is gone after that, the helper puts the old copy back and starts it, so a release that crashes at launch cannot leave an installed app dead. The helper is tested with stand-ins for the system tools (`Tests/update_helper_test.py`).
+- If the old copy refuses to quit, the helper stops it; if a swap fails, it restores the old app.
+- After unpacking, the new app's version must equal the version in the manifest, besides matching the bundle identifier and passing `codesign --verify`. The updater also remembers the version it last tried and will not retry it automatically for 24 hours, so a broken update can never cause a restart loop.
 - The helper logs to `~/Library/Logs/ClearDesk/update.log`.
 - The update flow quits without bringing icons back, so your hidden or shown state carries over.
 
@@ -167,7 +171,8 @@ The orb is a single `NSView` drawn with Core Graphics. A timer runs only while s
 
 - A borderless, transparent, floating window on all Spaces, also over full-screen apps.
 - After a drag, `Placement.snapped` pulls the orb to 12 pt from a nearby edge and keeps it on screen; the position is saved. If displays change, `Placement.clamped` brings it back.
-- "Hide from Screen Recordings" sets `sharingType = .none`. macOS decides whether capture tools honor it, and recent versions can ignore it for some tools.
+- "Try to Hide from Screen Capture" sets `sharingType = .none`. This is best effort only: Apple no longer documents it as a way to keep a window out of captures, and recent macOS versions and some capture tools ignore it, so ClearDesk never promises it.
+- On launch the saved position is pulled fully onto a display that exists right now, but the saved value itself is not overwritten, so the button returns to its place when a display comes back. The same holds when displays change while running.
 
 ## Build and release
 

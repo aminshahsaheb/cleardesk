@@ -162,8 +162,18 @@ enum DesktopController {
         if killStatus != 0 {
             Log.desktop.notice("killall Finder exited with status \(killStatus)")
         }
-        waitForNewFinder(replacing: before)
-        return true
+        if waitForNewFinder(replacing: before) {
+            return true
+        }
+
+        // Finder did not come back by itself.
+        if finderPIDs().isEmpty {
+            Log.desktop.error("Finder did not come back; starting it")
+            Shell.run("/usr/bin/open", ["-a", "Finder"], timeout: 10)
+            return waitForFinderRunning(timeout: 6)
+        }
+        Log.desktop.error("Finder was not restarted, so the change has not taken effect")
+        return false
     }
 
     /// Hides the widgets together with the icons, and later puts back only what ClearDesk itself hid.
@@ -202,16 +212,31 @@ enum DesktopController {
         return status == 0
     }
 
-    /// Waits (up to 8 s) until a Finder with a different process id is running, then a moment more so
-    /// the desktop has finished drawing.
-    private static func waitForNewFinder(replacing old: Set<pid_t>) {
+    /// Waits (up to 8 s) until a Finder with a different process id is running, then a moment more so the
+    /// desktop has finished drawing. Returns false if that did not happen in time.
+    private static func waitForNewFinder(replacing old: Set<pid_t>) -> Bool {
         let deadline = Date().addingTimeInterval(8)
         while Date() < deadline {
             let current = finderPIDs()
-            if !current.isEmpty && current.isDisjoint(with: old) { break }
+            if !current.isEmpty && current.isDisjoint(with: old) {
+                Thread.sleep(forTimeInterval: 0.4)
+                return true
+            }
             Thread.sleep(forTimeInterval: 0.1)
         }
-        Thread.sleep(forTimeInterval: 0.4)
+        return false
+    }
+
+    private static func waitForFinderRunning(timeout: TimeInterval) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if !finderPIDs().isEmpty {
+                Thread.sleep(forTimeInterval: 0.4)
+                return true
+            }
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+        return false
     }
 
     private static func finderPIDs() -> Set<pid_t> {
